@@ -1,7 +1,7 @@
 import { connect, rid, cleanCode } from './net.js';
 import { importImage } from './store.js';
 import { h, $, lights, snow, keepAwake } from './ui.js';
-const code = cleanCode(location.hash.slice(1)), app = $('#app'), CHUNK = 45000, waiting = new Map();
+const code = cleanCode(location.hash.slice(1)), app = $('#app'), CHUNK = 15000, WAIT = 5000, waiting = new Map();
 addEventListener('hashchange', () => location.reload());
 let net = null, heard = 0, allowed = true, queue = [], working = false;
 
@@ -46,14 +46,14 @@ async function work() {
 const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); };
 // Sends a photo in pieces. The laptop answers with the pieces it has, so anything lost is sent again.
 function upload(bytes, progress) {
-  const id = rid(12), n = Math.ceil(bytes.length / CHUNK), sent = new Map(); let have = new Set(), tries = 0;
+  const id = rid(12), n = Math.ceil(bytes.length / CHUNK), sent = new Map(), tries = new Map(); let have = new Set();
   return new Promise((res, rej) => {
     const finish = f => { clearInterval(t); waiting.delete(id); f(); };
     const pump = () => {
       const now = Date.now(); let busy = 0;
-      for (let i = 0; i < n; i++) if (!have.has(i) && now - (sent.get(i) ?? 0) < 4000) busy++;
-      const send = i => { sent.set(i, now); net?.send({ t: 'photo', id, i, n, d: b64(bytes.subarray(i * CHUNK, (i + 1) * CHUNK)) }, tries++); };
-      for (let i = 0; i < n && busy < 3; i++) if (!have.has(i) && now - (sent.get(i) ?? 0) >= 4000) { send(i); busy++; }
+      for (let i = 0; i < n; i++) if (!have.has(i) && now - (sent.get(i) ?? 0) < WAIT) busy++;
+      const send = i => { const k = tries.get(i) ?? 0; tries.set(i, k + 1); sent.set(i, now); net?.send({ t: 'photo', id, i, n, d: b64(bytes.subarray(i * CHUNK, (i + 1) * CHUNK)) }, k); }; // each retry switches relay
+      for (let i = 0; i < n && busy < 4; i++) if (!have.has(i) && now - (sent.get(i) ?? 0) >= WAIT) { send(i); busy++; }
       if (have.size === n && now - sent.get(0) > 6000) send(0); // everything arrived but no "saved" yet: ask again
     };
     waiting.set(id, m => {

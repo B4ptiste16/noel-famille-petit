@@ -60,10 +60,10 @@ function onMessage(m) {
   }
 }
 // Photos that guests send to the slideshow arrive in pieces, in any order.
-const incoming = new Map(), saved = new Set(), MAX_PIECES = 60, MAX_SLIDES = 1000;
+const incoming = new Map(), saved = new Set(), MAX_PIECES = 200, MAX_SLIDES = 1000;
 let fresh = [];
 async function onPhoto({ id, i, n, d }) {
-  if (typeof id !== 'string' || id.length > 20 || typeof d !== 'string' || d.length > 70000) return;
+  if (typeof id !== 'string' || id.length > 20 || typeof d !== 'string' || d.length > 24000) return;
   if (!Number.isInteger(n) || n < 1 || n > MAX_PIECES || !Number.isInteger(i) || i < 0 || i >= n) return;
   const reply = r => net?.send({ t: 'got', id, ...r });
   if (saved.has(id)) return reply({ done: 1 });

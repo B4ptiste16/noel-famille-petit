@@ -2,7 +2,8 @@
 // Everything is encrypted with a key derived from the room code. Game photos are never sent;
 // photos that guests add to the slideshow are, in encrypted pieces.
 import mqtt from '../vendor/mqtt.esm.js';
-const RELAYS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+// Fastest first: photos go through the first one that is up. EMQX slows down and drops big messages.
+const RELAYS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const rid = (n = 10) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => ALPHABET[b % ALPHABET.length]).join('');
 export const cleanCode = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
@@ -40,7 +41,7 @@ export async function connect(code, role, { onMessage, onStatus }) {
     return c;
   });
   return {
-    // Pass a number as 'via' to use just one relay (it picks which): photos are too big to send twice.
+    // Pass a number as 'via' to use just one relay (0 is the fastest): photos are too big to send twice.
     async send(msg, via) {
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const body = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify({ ...msg, _: rid(12) }))));
