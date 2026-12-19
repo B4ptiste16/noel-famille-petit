@@ -2,7 +2,7 @@ import { Game, makeChoices, shuffle, norm, cleanName } from './game.js';
 import { connect, rid } from './net.js';
 import * as db from './store.js';
 import { Stage } from './stage.js';
-import { openPack } from './pack.js';
+import { openPack, openSlides } from './pack.js';
 import { h, $, qr, lights, snow, sound, keepAwake } from './ui.js';
 
 const app = $('#app');
@@ -194,6 +194,20 @@ async function importAll(files, one, what) {
   if (bad.length) toast(`Could not open ${bad.slice(0, 3).join(', ')}${bad.length > 3 ? ` and ${bad.length - 3} more` : ''}.`);
 }
 // Loads the encrypted photos that were published with the site, once per version.
+// The family's slideshow pictures arrive through the same link. Each is taken once, so a removed one stays removed.
+async function loadSlides() {
+  const secret = db.load('key'); if (!secret) return;
+  const got = new Set(db.load('gotSlides', []));
+  try {
+    const list = await openSlides(secret);
+    for (const [at, p] of list.entries()) {
+      if (got.has(p.id)) continue;
+      const s = { id: p.id, at, video: false, blob: (await db.importImage(p.file)).blob };
+      await db.put('slides', s); slides.push(s); got.add(p.id); db.save('gotSlides', [...got]);
+      if (view === 'setup' && tab === 'slides' && !busy) setup();
+    }
+  } catch (e) { if (e.message !== 'missing') { console.warn(e); toast('The slideshow photos could not be loaded. Reload the page to try again.'); } }
+}
 async function loadPack() {
   const k = new URLSearchParams(location.hash.slice(1)).get('k');
   if (k) { db.save('key', k); history.replaceState(null, '', location.pathname); }
@@ -440,6 +454,6 @@ async function main() {
     if (!ok) return app.replaceChildren(h('div.setup', {}, h('h1', {}, 'Already open'), h('p', {}, 'The game is open in another tab. Use that one, or close it and reload this page.')));
   }
   try { [photos, slides] = await Promise.all([db.all('photos'), db.all('slides')]); } catch { toast('This browser is not letting the page save photos. Avoid private windows.'); }
-  setup(); loadPack(); openRoom().catch(() => toast('Could not open the room. Reload the page.'));
+  setup(); loadPack(); loadSlides(); openRoom().catch(() => toast('Could not open the room. Reload the page.'));
 }
 main();

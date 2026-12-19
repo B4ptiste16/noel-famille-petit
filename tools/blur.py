@@ -63,6 +63,22 @@ def main():
         hide(im, p.get('blur', 'all')).save(ROOT / 'blurred' / f"{p['id']}.jpg", quality=82)
     LIST.write_text(json.dumps(data, ensure_ascii=False, indent=1), 'utf8')
     print(f'{len(photos)} photos ready')
+    show()
+
+
+def show():
+    """Slideshow pictures, from private/slides/: turned the right way up, resized, and stripped of metadata."""
+    src, out = ROOT / 'slides', ROOT / 'show'
+    if not src.exists():
+        return
+    out.mkdir(exist_ok=True)
+    for f in out.glob('*.jpg'):
+        f.unlink()
+    for i, f in enumerate(sorted(f for f in src.iterdir() if f.suffix.lower() in KINDS)):
+        im = ImageOps.exif_transpose(Image.open(f)).convert('RGB')
+        im.thumbnail((2000, 2000))
+        im.save(out / f'{i:03d}-{hashlib.sha256(f.read_bytes()).hexdigest()[:16]}.jpg', quality=85)
+    print(f'{len(list(out.glob("*.jpg")))} slideshow pictures ready')
 
 
 main()

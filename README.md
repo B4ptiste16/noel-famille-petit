@@ -24,6 +24,8 @@ Every photo has two versions: blurred for the question, and clear for the reveal
 2. Run `python tools/blur.py`. It blurs the whole picture, or just the areas listed in `private/photos.json`.
 3. Run `node tools/pack.mjs`, which prints the host link.
 
+Pictures for the slideshow go in `private/slides/`. The same two commands publish them as `data/slides.bin`, and the host link loads them next to the guests' uploads.
+
 Names and answers can be filled in on the setup page. They are saved on that laptop, and stay when photos are added later.
 
 ## Scoring
