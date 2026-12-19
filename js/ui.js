@@ -72,9 +72,8 @@ export const sound = {
   tick() { this.play([[660, 0, .12]]); },
   go() { this.play([[988, 0, .15], [1319, .1, .5]]); },
   lock() { this.play([[1568, 0, .18]], 'sine', .06); },
-  // Opening notes of Jingle Bells (1857, public domain)
-  reveal() { this.play([[659, 0, .18], [659, .18, .18], [659, .36, .4]]); },
-  final() { this.play([[659, 0, .2], [659, .2, .2], [659, .4, .4], [659, .8, .2], [659, 1, .2], [659, 1.2, .4], [659, 1.6, .2], [784, 1.8, .2], [523, 2, .3], [587, 2.3, .12], [659, 2.4, .9]]); },
+  reveal() { this.play([[784, 0, .3]]); },
+  final() { this.play([[784, 0, .2], [1047, .15, .5]]); },
 };
 let want = false;
 const grab = async () => { if (want && document.visibilityState === 'visible') try { await navigator.wakeLock?.request('screen'); } catch {} };

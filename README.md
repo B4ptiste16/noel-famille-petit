@@ -10,6 +10,7 @@ A Christmas party game for the TV. Blurred photos appear, and everyone guesses w
 2. Check them on the setup page.
 3. Connect the TV, then press **Show on the TV**. The setup page shows the answers, so do this last.
 4. Guests scan the QR code, type their name and play.
+5. In the lobby, click a name to choose who leads the game. That person's phone gets a button to start, show the answer and go to the next photo. Nothing moves on until they press it, so there is time to hear the story behind each photo. Space on the laptop does the same.
 
 During the slideshow, guests scan the QR code to add their own photos. They appear next on the TV, and **Remove this one** takes the current picture out. You can turn guest photos off in the Slideshow tab.
 
@@ -32,6 +33,6 @@ It is a static site with no build step and no server of its own. Slideshow files
 
 Run the rule tests with `npm test`. To run it locally, serve this folder with any static web server.
 
-Background music comes from the Spotify app on the laptop. The setup page has a button that opens the song there.
+After changing anything in `js/` or `css/`, run `npm run stamp` so that browsers load the new files at once.
 
 Libraries in `vendor/`: [MQTT.js](https://github.com/mqttjs/MQTT.js) (MIT), [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT), [heic-to](https://github.com/hoppergee/heic-to) (LGPL-3.0).

@@ -33,13 +33,17 @@ export function makeChoices(answer, names, count, rnd = Math.random) {
 
 export class Game {
   constructor(saved) {
+    this.step = Date.now();                // changes with every screen, so a late 'Next' is never counted twice
+    this.leader = saved?.leader ?? null;   // pid of the player whose phone has the Next button
     this.players = saved?.players ?? {};   // pid -> {name, score, streak, best, hits}
     this.phase = 'lobby';
     this.round = saved?.round ?? 0;        // rounds finished so far
     this.order = saved?.order ?? [];       // photo ids of the game under way
     this.q = null;
   }
-  save() { return { players: this.players, round: this.round, order: this.order }; }
+  get phase() { return this.now; }
+  set phase(p) { this.now = p; this.step++; }
+  save() { return { leader: this.leader, players: this.players, round: this.round, order: this.order }; }
 
   join(pid, wanted) {
     const base = cleanName(wanted);
@@ -52,7 +56,7 @@ export class Game {
     else this.players[pid] = { name, score: 0, streak: 0, best: 0, hits: 0 };
     return name;
   }
-  remove(pid) { delete this.players[pid]; if (this.q) delete this.q.by[pid]; }
+  remove(pid) { delete this.players[pid]; if (this.leader === pid) this.leader = null; if (this.q) delete this.q.by[pid]; }
 
   start(order) {
     this.order = order; this.round = 0; this.q = null;
@@ -111,7 +115,7 @@ export class Game {
       players[p.pid] = { n: p.name, s: p.score, k: p.streak, r: p.rank,
         ...(e && { t: e.tries, d: +e.done, o: +e.ok, g: e.gain }), ...(q && this.isOwn(p.pid) && { own: 1 }) };
     }
-    return { t: 'state', phase: this.phase, round: this.round, total: this.order.length, players,
+    return { t: 'state', st: this.step, lead: this.leader, phase: this.phase, round: this.round, total: this.order.length, players,
       q: q && this.phase !== 'lobby' && this.phase !== 'final' ? { id: q.id, prompt: q.prompt, dur: q.duration,
         ...(this.phase !== 'ready' && { choices: q.choices }),
         ...(this.phase === 'question' && { el: now - q.startedAt }),

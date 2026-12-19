@@ -7,7 +7,7 @@ import { h, $, qr, lights, snow, sound, keepAwake } from './ui.js';
 
 const app = $('#app');
 let names = db.load('names', []);
-let cfg = { duration: 20, choices: 6, max: 0, auto: true, skipOwn: true, secs: 8, order: 'shuffle', videoSound: false, showQr: true, guests: true, sound: true, ...db.load('cfg', {}) };
+let cfg = { duration: 20, choices: 6, max: 0, autoNext: false, skipOwn: true, secs: 8, order: 'shuffle', videoSound: false, showQr: true, guests: true, sound: true, ...db.load('cfg', {}) };
 let code = db.load('code') ?? rid(6), played = db.load('played', {});
 let photos = [], slides = [], tab = 'game', view = 'setup', busy = '', net = null, relays = 0;
 let game = new Game(db.load('game')), timer = 0, pushT = 0, raf = 0, stage = null, stopSlides = null, idleT = 0, toastT = 0;
@@ -28,7 +28,7 @@ const forget = id => { if (thumbs.has(id)) URL.revokeObjectURL(thumbs.get(id)); 
 
 /* ---------- network ---------- */
 const isOn = pid => Date.now() - (online.get(pid) ?? 0) < 14000;
-function push() { if (!pushT) pushT = setTimeout(() => { pushT = 0; net?.send({ ...game.view(performance.now()), add: +cfg.guests }); }, 100); }
+function push() { if (!pushT) pushT = setTimeout(() => { pushT = 0; net?.send({ ...game.view(performance.now()), add: +cfg.guests, go: goLabel() }); }, 100); }
 async function openRoom() {
   net?.close(); net = null; relays = 0; const mine = code;
   const n = await connect(code, 'host', {
@@ -48,7 +48,11 @@ function onMessage(m) {
     if (!known) { saveGame(); sound.join(); }
     push(); paintPeople();
   } else if (!known) push();
-  else if (m.t === 'ping') { online.set(m.pid, Date.now()); if (!was) paintPeople(); }
+  else if (m.t === 'next') { // only from the leader, and only for the screen they were looking at
+    online.set(m.pid, Date.now());
+    if (m.pid === game.leader && m.st === game.step && goLabel()) go();
+    push();
+  } else if (m.t === 'ping') { online.set(m.pid, Date.now()); if (!was) paintPeople(); }
   else if (m.t === 'guess') {
     online.set(m.pid, Date.now());
     const r = game.guess(m.pid, m.qid, m.choice, m.el, performance.now());
@@ -126,10 +130,6 @@ function dropzone(label, hint, accept, fn) {
 // A drop that misses the box must not make the browser leave the page.
 for (const ev of ['dragover', 'drop']) addEventListener(ev, e => e.preventDefault());
 
-// Opens the song in the Spotify app on this laptop, which plays on its own behind the game.
-const SONG = 'spotify:track:0bYg9bo50gSsH3LtXe2SQn'; // Mariah Carey, All I Want for Christmas Is You
-const musicFields = () => h('div.music', {}, h('a.btn.quiet', { href: SONG }, 'Open Mariah Carey in Spotify'),
-  h('p', {}, 'Press play there, turn on repeat and set the volume low. Then come back here and show the game on the TV.'));
 function gameTab() {
   const n = ready().length, todo = photos.length - n, people = Object.keys(game.players).length;
   const add = h('input', { id: 'addname', placeholder: 'Add names, separated by commas', 'aria-label': 'Names', autocomplete: 'off' });
@@ -151,7 +151,7 @@ function gameTab() {
       field('Time per photo', pick('duration', [[10, '10 seconds'], [15, '15 seconds'], [20, '20 seconds'], [30, '30 seconds'], [45, '45 seconds']])),
       field('Names to choose from', pick('choices', [[4, '4 names'], [6, '6 names'], [8, '8 names'], [0, 'Everyone']])),
       field('Photos per game', pick('max', [[0, 'All of them'], [5, '5'], [10, '10'], [15, '15'], [20, '20'], [30, '30']])),
-      check('auto', 'Move to the next photo automatically'), check('skipOwn', 'Players sit out their own photo'), check('sound', 'Sound effects')), musicFields(),
+      check('autoNext', 'Move on without waiting for Next'), check('skipOwn', 'Players sit out their own photo'), check('sound', 'Sound effects')),
       h('button.link', { onclick: newRoom }, 'Make a new room code')),
     h('footer.start', {}, h('p', {}, !n || names.length < 2 ? 'Add at least two names and one named photo.' : `${n} ${n === 1 ? 'photo' : 'photos'} ready, ${people} ${people === 1 ? 'player' : 'players'} in the room`),
       h('button.btn.big', { disabled: !n || names.length < 2, onclick: () => { fullscreen(); lobby(); } }, 'Show on the TV'))];
@@ -212,7 +212,7 @@ function slidesTab() {
     h('section', {}, h('h2', {}, 'How it plays'), h('div.fields', {},
       field('Time per photo', pick('secs', [[5, '5 seconds'], [8, '8 seconds'], [12, '12 seconds'], [20, '20 seconds'], [30, '30 seconds']])),
       field('Order', pick('order', [['shuffle', 'Shuffled'], ['added', 'As added']])),
-      check('guests', 'Guests can add photos from their phones'), check('showQr', 'Show the QR code'), check('videoSound', 'Play sound from videos')), musicFields()),
+      check('guests', 'Guests can add photos from their phones'), check('showQr', 'Show the QR code'), check('videoSound', 'Play sound from videos'))),
     h('footer.start', {}, h('p', {}, slides.length ? `${slides.length} in the slideshow` : cfg.guests ? 'Empty for now. Guests can add the first photo.' : 'Add a photo or a video first.'),
       h('button.btn.big', { disabled: !slides.length && !cfg.guests, onclick: () => { fullscreen(); slideshow(); } }, 'Start the slideshow'))];
 }
@@ -230,6 +230,7 @@ function controls() {
   const b = (t, f) => h('button', { onclick: f }, t), playing = ['ready', 'question', 'reveal', 'board'].includes(game.phase), show = view === 'slideshow';
   return h('div.controls', {},
     (show || game.phase !== 'lobby') && b('Next (space)', next),
+    playing && h('select', { 'aria-label': 'Who leads', onchange: e => { setLeader(e.target.value); e.target.blur(); } }, h('option', { value: '' }, 'No leader'), Object.entries(game.players).map(([id, p]) => h('option', { value: id, selected: id === game.leader }, `${p.name} leads`))),
     playing && b('End game', () => confirm('End the game now and show the winners?') && final()),
     show && b('Remove this one', () => stopSlides?.remove()),
     !playing && !show && (slides.length > 0 || cfg.guests) && b('Slideshow', slideshow), show && ready().length > 0 && b('Go to the game', lobby),
@@ -243,9 +244,26 @@ addEventListener('keydown', e => {
 });
 const joinCard = (title, url = joinUrl()) => h('div.joincard', {}, qr(url), h('div', {}, h('b', {}, title), h('span', {}, shortUrl()), h('strong', {}, code)));
 
+// The leader's phone shows this on its button. Null means there is nothing to press right now.
+const resumable = () => { const left = game.order.slice(game.round); return game.round > 0 && left.length > 0 && left.every(id => ready().some(p => p.id === id)); };
+function goLabel() {
+  switch (game.phase) {
+    case 'question': return 'Show the answer';
+    case 'reveal': return game.round >= game.order.length ? 'Next: the winners' : 'Next: leaderboard';
+    case 'board': return `Next: photo ${game.round + 1}`;
+    case 'final': return 'Back to the lobby';
+    case 'lobby': return !ready().length ? null : view === 'lobby' ? (resumable() ? `Resume at photo ${game.round + 1}` : 'Start the game') : view === 'slideshow' ? 'Go to the game' : null;
+  }
+  return null;
+}
+function go() { if (view === 'lobby') begin(resumable()); else if (view === 'slideshow') lobby(); else next(); }
+function setLeader(pid) { game.leader = game.players[pid] ? pid : null; saveGame(); push(); paintPeople(); paintHint(); }
+const waiting = () => cfg.autoNext ? '' : game.players[game.leader] ? `${game.players[game.leader].name} presses Next when everyone is ready` : 'Press space when everyone is ready';
+function paintHint() { const x = $('#hint'); if (x) x.textContent = waiting(); }
+
 function lobby() {
   game.phase = 'lobby';
-  const left = game.order.slice(game.round), going = game.round > 0 && left.length > 0 && left.every(id => ready().some(p => p.id === id));
+  const going = resumable();
   tv('lobby', h('main', {}, h('div.left', {}, h('h1', {}, 'Noël Famille Petit'), h('p', {}, 'Guess who is hiding in the photo. Two tries. Faster is better.'), h('div', { id: 'people' }),
     h('div.row', {}, going && h('button.btn.big', { onclick: () => begin(true) }, `Resume at photo ${game.round + 1}`), h('button.btn.big' + (going ? '.quiet' : ''), { onclick: () => begin(false) }, going ? 'New game' : 'Start the game'))), joinCard('Scan to join')));
   snow(app); push(); paintPeople();
@@ -253,8 +271,15 @@ function lobby() {
 function paintPeople() {
   const box = $('#people'); if (!box) return;
   const ids = Object.keys(game.players), label = id => game.players[id].name;
-  if (view === 'lobby') return box.replaceChildren(h('h2', {}, ids.length ? `${ids.length} ${ids.length === 1 ? 'player' : 'players'}` : 'Waiting for the first player'),
-    h('div.chips', {}, ids.map(id => h('button.chip' + (isOn(id) ? '' : '.away'), { title: 'Click to remove', onclick: () => kick(id) }, label(id)))));
+  if (view === 'lobby') {
+    // Redraw only when something changed, so that a click is never lost.
+    const now = JSON.stringify([game.leader, ids.map(id => [label(id), isOn(id)])]); if (box.dataset.now === now) return; box.dataset.now = now;
+    const chip = id => h('span.chip' + (isOn(id) ? '' : '.away') + (id === game.leader ? '.leads' : ''), {},
+      h('button.who', { title: 'Choose who leads', 'aria-pressed': String(id === game.leader), onclick: () => setLeader(id === game.leader ? null : id) }, label(id), id === game.leader && ' leads'),
+      h('button', { 'aria-label': `Remove ${label(id)}`, onclick: () => kick(id) }, '×'));
+    return box.replaceChildren(...[h('h2', {}, ids.length ? `${ids.length} ${ids.length === 1 ? 'player' : 'players'}` : 'Waiting for the first player'),
+      ids.length > 0 && h('p', {}, game.players[game.leader] ? `${label(game.leader)} has the Next button on their phone.` : 'Click a name to choose who leads the game.'), h('div.chips', {}, ids.map(chip))].filter(Boolean));
+  }
   if (view !== 'question') return;
   const inplay = ids.filter(id => isOn(id) && !game.isOwn(id)), done = inplay.filter(id => game.q.by[id]?.done);
   box.replaceChildren(h('strong', {}, `${done.length}/${inplay.length}`), h('span', {}, 'locked in'), h('div.chips', {}, done.map(id => h('span.chip', {}, label(id)))));
@@ -315,19 +340,20 @@ function reveal() {
   const right = Object.entries(q.by).filter(([id, e]) => e.ok && game.players[id]).sort((a, b) => b[1].gain - a[1].gain);
   const line = ([id, e], i) => h('li', { style: { '--i': i } }, h('span', {}, game.players[id].name), game.players[id].streak > 1 && h('em', {}, `x${game.players[id].streak}`), h('b', {}, `+${num(e.gain)}`));
   tv('reveal', h('main', {}, h('div.frame', {}, h('div.photo', {}, cv)), h('aside', {}, h('p', {}, photo.prompt === 'whose' ? 'It belongs to' : 'It was'), h('h1', {}, q.answer),
-    right.length ? h('ol.gains', {}, right.slice(0, 6).map(line), right.length > 6 && h('li', {}, h('span', {}, `and ${right.length - 6} more`))) : h('p', {}, 'Nobody got it!'))));
+    h('p.story', {}, photo.prompt === 'whose' ? `${q.answer}, tell us about it!` : `${q.answer}, what were you doing?`),
+    right.length ? h('ol.gains', {}, right.slice(0, 6).map(line), right.length > 6 && h('li', {}, h('span', {}, `and ${right.length - 6} more`))) : h('p', {}, 'Nobody got it!'), h('p.hint', { id: 'hint' }, waiting()))));
   fit(cv, photo); sound.reveal();
   const s = performance.now(), loop = () => { const u = Math.min(1, (performance.now() - s) / 1100); st.draw(1 - (1 - u) ** 3); if (u < 1) raf = requestAnimationFrame(loop); };
   loop();
-  if (cfg.auto) timer = setTimeout(next, 6500);
+  if (cfg.autoNext) timer = setTimeout(next, 6500);
 }
 function board() {
   game.phase = 'board'; push();
   const list = game.ranking().slice(0, 16), left = game.order.length - game.round;
   tv('scores', h('main', {}, h('h1', {}, 'Leaderboard'),
     h('ol.ranks' + (list.length > 8 ? '.two' : ''), { style: { '--n': Math.ceil(list.length / 2) } }, list.map((p, i) => h('li', { style: { '--i': i } }, h('i', {}, String(p.rank)), h('span', {}, p.name), p.streak > 1 && h('em', {}, `x${p.streak}`), h('b', {}, num(p.score))))),
-    h('p', {}, left === 1 ? 'Last photo coming up' : `${left} photos to go`)));
-  if (cfg.auto) timer = setTimeout(next, 5500);
+    h('p', {}, left === 1 ? 'Last photo coming up' : `${left} photos to go`), h('p.hint', { id: 'hint' }, waiting())));
+  if (cfg.autoNext) timer = setTimeout(next, 5500);
 }
 function final() {
   game.phase = 'final'; game.round = game.order.length; saveGame(); push();

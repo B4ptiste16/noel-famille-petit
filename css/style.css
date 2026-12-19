@@ -213,5 +213,14 @@ aside p{font-size:3.2vh}
 .sends .bad{background:#b81a30}
 .slides .empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;font-size:8vh;color:var(--pink);padding:10vw}
 
-.music{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}
-.music p{max-width:34em}
+/* ---------- the leader ---------- */
+.chip .who{font-size:1em;line-height:inherit;padding:0;font-weight:600}
+.chip.leads{background:var(--gold);color:var(--deep)}
+.story{color:var(--gold);font-weight:800}
+.hint{font-size:2.3vh;opacity:.85}
+.controls select{width:auto;padding:.5em .8em;border-radius:9px}
+#lead{position:fixed;inset:auto 0 0;z-index:4;padding:14px 18px calc(14px + env(safe-area-inset-bottom));background:var(--deep)}
+#lead button{display:block;width:100%;max-width:484px;margin:auto;border:0;border-radius:16px;background:var(--gold);color:var(--deep);font:400 1.6rem/1.1 var(--show);padding:.85em 1em}
+#lead button:active,#lead .sent{opacity:.6}
+.leading #app{padding-bottom:calc(110px + env(safe-area-inset-bottom))}
+.leading.lost::after{bottom:calc(104px + env(safe-area-inset-bottom))}

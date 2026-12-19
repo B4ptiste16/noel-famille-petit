@@ -6,6 +6,24 @@ let code = cleanCode(location.hash.slice(1)), name = ls('uw.me') ?? '', pid, net
 let key = '', startedAt = {}, pending = null, bulbs = null, note = '';
 addEventListener('hashchange', () => location.reload());
 
+// The leader's button sits outside the screens, so redrawing them never swallows a tap.
+const nextBtn = h('button', { onclick: pressNext }), leadBar = h('div', { id: 'lead', hidden: true }, nextBtn);
+let nextTimer = 0, step = 0, stepAt = 0;
+document.body.append(leadBar);
+function paintLead() {
+  const me = state?.players[pid];
+  if (state && state.st !== step) { step = state.st; stepAt = performance.now(); clearInterval(nextTimer); nextTimer = 0; nextBtn.classList.remove('sent'); }
+  // During a question the leader plays too, so the button waits until they have answered.
+  const mine = !!me && state.lead === pid && !!state.go && (state.phase !== 'question' || !!(me.d || me.own));
+  leadBar.hidden = !mine; document.body.classList.toggle('leading', mine);
+  if (mine && !nextTimer) nextBtn.textContent = state.go;
+}
+function pressNext() {
+  if (nextTimer || !state || performance.now() - stepAt < 600) return; // a double tap must not skip a screen
+  const st = state.st, send = () => net?.send({ t: 'next', pid, st });
+  nextBtn.classList.add('sent'); nextTimer = setInterval(send, 900); send(); // repeat until the laptop moves on
+}
+
 function joinScreen() {
   key = 'join'; document.body.dataset.tone = '';
   const c = h('input', { id: 'c', value: code, maxLength: 7, autocomplete: 'off', required: true, autocapitalize: 'characters' });
@@ -22,7 +40,7 @@ function joinScreen() {
   snow(app, 30);
 }
 function leave(why = '') {
-  net?.close(); net = null; state = null; ls('uw.in', ''); note = why; joinScreen();
+  net?.close(); net = null; state = null; ls('uw.in', ''); note = why; clearInterval(nextTimer); nextTimer = 0; paintLead(); joinScreen();
 }
 async function enter(c) {
   code = c; note = ''; ls('uw.me', name); ls('uw.in', c);
@@ -40,7 +58,7 @@ function onMessage(m) {
   if (m.t !== 'state') return;
   heard = Date.now();
   if (!m.players[pid]) return hello();
-  state = m; render();
+  state = m; render(); paintLead();
 }
 setInterval(() => {
   if (!net) return;
@@ -70,15 +88,15 @@ function render() {
   const me = state.players[pid], q = state.q, tries = me.t?.length ?? 0, live = state.phase === 'question';
   if (live && !(q.id in startedAt)) startedAt = { [q.id]: performance.now() - q.el };
   if (pending && (!live || pending.qid !== q.id || me.d || me.t?.includes(pending.choice))) { clearInterval(pending.timer); pending = null; }
-  const k = [state.phase, q?.id, tries, me.d, me.own, state.phase === 'lobby' ? [me.n, me.s, state.add] : ''].join(), [, lastQ, lastTries] = key.split(',');
+  const k = [state.phase, q?.id, tries, me.d, me.own, state.phase === 'lobby' ? [me.n, me.s, state.add, state.lead === pid] : ['board', 'final'].includes(state.phase) ? JSON.stringify(state.players) : ''].join(), [, lastQ, lastTries] = key.split(',');
   // Leave the screen alone unless something that matters here changed, so taps are never lost.
-  if (k === key && !['board', 'final'].includes(state.phase)) return;
+  if (k === key) return;
   const justMissed = live && lastQ === q.id && tries > +lastTries && !me.o;
   key = k; bulbs = null;
   const tone = t => document.body.dataset.tone = t;
   const big = (title, sub, t = '') => { tone(t); app.replaceChildren(head(me), h('main.center', {}, h('h2', {}, title), sub && h('p', {}, sub))); };
   switch (state.phase) {
-    case 'lobby': big(`You're in, ${me.n}!`, 'Watch the TV. The game starts soon.'); if (state.add) app.querySelector('main').append(h('a.btn.quiet', { href: 'add.html#' + code }, 'Add photos to the slideshow')); break;
+    case 'lobby': big(`You're in, ${me.n}!`, state.lead === pid ? 'You lead the game. Press the button below when everyone is ready to move on.' : 'Watch the TV. The game starts soon.'); if (state.add) app.querySelector('main').append(h('a.btn.quiet', { href: 'add.html#' + code }, 'Add photos to the slideshow')); break;
     case 'ready': big('Eyes on the TV', `Photo ${state.round + 1} of ${state.total}`); break;
     case 'question':
       if (me.own) big('This one is yours!', 'Keep a straight face. You sit this one out and your streak is safe.', 'own');
@@ -93,7 +111,7 @@ function render() {
       break;
     case 'reveal': {
       const ans = q.choices[q.answer];
-      if (me.own) big('Your secret is out', 'Your streak is safe.', 'own');
+      if (me.own) big('Your secret is out', q.prompt === 'whose' ? 'Tell everyone about it!' : 'Tell everyone what you were doing!', 'own');
       else if (me.o) big(`+${num(me.g)}`, `The answer was ${ans}. You are ${ord(me.r)}.`, 'good');
       else big(ans, tries ? 'That was the answer. Get the next one!' : 'That was the answer. You did not guess in time.', 'bad');
       break;

@@ -16,4 +16,6 @@ test('own photo is skipped, accents ignored, streak kept', () => { const g = set
 test('a phone cannot claim an impossible time', () => { const g = setup(); g.guess('Ben', 'x', 2, 0, 15000); assert.equal(g.q.by.Ben.ms, 13500); });
 test('answer is hidden until the reveal', () => { const g = setup(); assert.equal(g.view(5).q.answer, undefined); assert.ok(!JSON.stringify(g.view(5).q).includes('"answer"')); g.reveal(); assert.equal(g.view(5).q.answer, 2); });
 test('duplicate names get a number, rejoining keeps the score', () => { const g = setup(); assert.equal(g.join('b2', 'ben'), 'ben 2'); g.players.Ben.score = 50; g.join('Ben', 'Ben'); assert.equal(g.players.Ben.score, 50); });
+test('every screen gets a new step, and the leader survives a save', () => { const g = setup(), a = g.step; g.reveal(); assert.ok(g.step > a); g.leader = 'Ana';
+  assert.equal(new Game(g.save()).leader, 'Ana'); assert.equal(g.view(1).lead, 'Ana'); g.remove('Ana'); assert.equal(g.leader, null); });
 test('choices always include the answer', () => { for (let i = 0; i < 50; i++) { const c = makeChoices('a', [...'abcdefghij'], 4); assert.equal(c.length, 4); assert.ok(c.includes('a')); } assert.equal(makeChoices('a', [...'abc'], 0).length, 3); });
