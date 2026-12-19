@@ -213,16 +213,5 @@ aside p{font-size:3.2vh}
 .sends .bad{background:#b81a30}
 .slides .empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;font-size:8vh;color:var(--pink);padding:10vw}
 
-/* ---------- music player: kept clear of the photo, the codes and the scores ---------- */
-#music{position:fixed;z-index:5;width:max(200px,35.6vh);height:max(200px,20vh);left:2vw;bottom:2.5vh;border-radius:12px;overflow:hidden;background:#000}
-#music iframe{display:block;width:100%;height:100%;border:0}
-.v-question[data-music] #music,.v-reveal[data-music] #music{left:auto;right:4vw}
-.v-question[data-music] aside,.v-reveal[data-music] aside{justify-content:flex-start;padding:3vh 0 calc(max(200px,20vh) + 1vh);overflow:hidden}
-.v-question[data-music] #people{min-height:15vh}
-.v-question[data-music] .chips{max-height:9vh}
-.v-lobby[data-music] main,.v-scores[data-music] main{padding-bottom:calc(max(200px,20vh) + 4vh)}
-.v-lobby[data-music] .joincard{margin-bottom:calc(-1*max(200px,20vh))}
-.v-lobby[data-music] .left{gap:2.2vh}
-.v-lobby[data-music] h1{font-size:10vh}
-.v-lobby[data-music] .chips{max-height:12vh}
-.v-scores[data-music] .ranks.two{font-size:2.6vh}
+.music{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}
+.music p{max-width:34em}

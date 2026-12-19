@@ -32,6 +32,6 @@ It is a static site with no build step and no server of its own. Slideshow files
 
 Run the rule tests with `npm test`. To run it locally, serve this folder with any static web server.
 
-Background music plays from the official video through YouTube's embedded player.
+Background music comes from the Spotify app on the laptop. The setup page has a button that opens the song there.
 
 Libraries in `vendor/`: [MQTT.js](https://github.com/mqttjs/MQTT.js) (MIT), [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT), [heic-to](https://github.com/hoppergee/heic-to) (LGPL-3.0).

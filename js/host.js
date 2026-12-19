@@ -3,17 +3,16 @@ import { connect, rid } from './net.js';
 import * as db from './store.js';
 import { Stage } from './stage.js';
 import { openPack } from './pack.js';
-import { music } from './music.js';
 import { h, $, qr, lights, snow, sound, keepAwake } from './ui.js';
 
 const app = $('#app');
 let names = db.load('names', []);
-let cfg = { duration: 20, choices: 6, max: 0, auto: true, skipOwn: true, secs: 8, order: 'shuffle', videoSound: false, showQr: true, guests: true, music: true, volume: 15, sound: true, ...db.load('cfg', {}) };
+let cfg = { duration: 20, choices: 6, max: 0, auto: true, skipOwn: true, secs: 8, order: 'shuffle', videoSound: false, showQr: true, guests: true, sound: true, ...db.load('cfg', {}) };
 let code = db.load('code') ?? rid(6), played = db.load('played', {});
 let photos = [], slides = [], tab = 'game', view = 'setup', busy = '', net = null, relays = 0;
 let game = new Game(db.load('game')), timer = 0, pushT = 0, raf = 0, stage = null, stopSlides = null, idleT = 0, toastT = 0;
 const online = new Map(), thumbs = new Map();
-db.save('code', code); sound.mute(!cfg.sound); music.volume(cfg.volume);
+db.save('code', code); sound.mute(!cfg.sound);
 
 const addUrl = () => new URL('add.html#' + code, location.href).href;
 const joinUrl = () => new URL('play.html#' + code, location.href).href;
@@ -103,7 +102,7 @@ const field = (label, ctl) => h('label.field', {}, h('span', {}, label), ctl);
 const pick = (k, opts) => h('select', { onchange: e => { cfg[k] = opts[e.target.selectedIndex][0]; saveCfg(); } }, opts.map(([v, t]) => h('option', { value: v, selected: cfg[k] === v }, t)));
 const check = (k, label) => h('label.check', {}, h('input', { type: 'checkbox', checked: cfg[k], onchange: e => { cfg[k] = e.target.checked; saveCfg(); if (k === 'guests') { push(); setup(); } } }), label);
 function setup() {
-  stop(); music.stop(); view = 'setup'; document.body.className = 'host';
+  stop(); view = 'setup'; document.body.className = 'host';
   if (document.fullscreenElement) document.exitFullscreen();
   const top = window.scrollY;
   app.replaceChildren(h('div.setup', {},
@@ -127,8 +126,10 @@ function dropzone(label, hint, accept, fn) {
 // A drop that misses the box must not make the browser leave the page.
 for (const ev of ['dragover', 'drop']) addEventListener(ev, e => e.preventDefault());
 
-const musicFields = () => h('div.fields', {}, check('music', 'Play Mariah Carey on the TV'),
-  field('Music volume', h('input', { type: 'range', min: 1, max: 60, value: cfg.volume, oninput: e => { cfg.volume = +e.target.value; music.volume(cfg.volume); saveCfg(); } })));
+// Opens the song in the Spotify app on this laptop, which plays on its own behind the game.
+const SONG = 'spotify:track:0bYg9bo50gSsH3LtXe2SQn'; // Mariah Carey, All I Want for Christmas Is You
+const musicFields = () => h('div.music', {}, h('a.btn.quiet', { href: SONG }, 'Open Mariah Carey in Spotify'),
+  h('p', {}, 'Press play there, turn on repeat and set the volume low. Then come back here and show the game on the TV.'));
 function gameTab() {
   const n = ready().length, todo = photos.length - n, people = Object.keys(game.players).length;
   const add = h('input', { id: 'addname', placeholder: 'Add names, separated by commas', 'aria-label': 'Names', autocomplete: 'off' });
@@ -217,8 +218,7 @@ function slidesTab() {
 }
 
 /* ---------- TV ---------- */
-const startMusic = () => music.start(() => toast('The music could not play. Check the internet connection.'));
-function fullscreen() { if (cfg.music) startMusic(); sound.unlock(); keepAwake(); document.documentElement.requestFullscreen?.().catch(() => {}); }
+function fullscreen() { sound.unlock(); keepAwake(); document.documentElement.requestFullscreen?.().catch(() => {}); }
 function stop() { clearTimeout(timer); cancelAnimationFrame(raf); stopSlides?.(); stopSlides = null; }
 function tv(cls, ...kids) {
   stop(); view = cls; $('#toast').className = ''; document.body.className = 'host tv v-' + cls;
@@ -234,7 +234,6 @@ function controls() {
     show && b('Remove this one', () => stopSlides?.remove()),
     !playing && !show && (slides.length > 0 || cfg.guests) && b('Slideshow', slideshow), show && ready().length > 0 && b('Go to the game', lobby),
     b('Full screen', () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {})),
-    b(music.on ? 'Music off' : 'Music on', e => { cfg.music = !music.on; saveCfg(); cfg.music ? startMusic() : music.stop(); e.currentTarget.textContent = music.on ? 'Music off' : 'Music on'; }),
     !playing && b('Back to setup', () => { game.phase = 'lobby'; push(); setup(); }));
 }
 addEventListener('mousemove', () => { document.body.classList.add('awake'); clearTimeout(idleT); idleT = setTimeout(() => document.body.classList.remove('awake'), 2500); });
