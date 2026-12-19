@@ -36,7 +36,7 @@ em,i{font-style:normal}
 /* ---------- phones and front page ---------- */
 .landing main,.play main{position:relative;padding:18px;width:100%;max-width:520px;margin:0 auto}
 .landing main{display:grid;gap:18px;text-align:center;margin-top:6vh}
-.landing h1,.play h1{font-size:clamp(3rem,17vw,5.2rem);color:var(--pink)}
+.landing h1,.play h1{font-size:clamp(2.8rem,14vw,4.6rem);color:var(--pink)}
 form{display:grid;gap:12px}
 .landing form,.play form{text-align:left}
 label{font-weight:600}
@@ -105,28 +105,12 @@ section h2{font-size:1.6rem}
 .card select{background:#e4eee7;padding:.5em}
 .x{border:0;background:none;font-size:1.5rem;line-height:1;width:36px;height:36px;flex:none}
 .small .x{position:absolute;top:12px;right:12px;background:var(--snow);border-radius:50%}
-.mark{position:absolute;border:3px solid var(--gold);box-shadow:0 0 0 1px #0008;pointer-events:none}
-.mark.round{border-radius:50%}
 .fields{display:flex;flex-wrap:wrap;gap:18px 26px;align-items:end}
 .field{display:grid;gap:6px;min-width:190px}
 .check{display:flex;gap:10px;align-items:center;padding:.7em 0}
 .check input{width:20px;height:20px;accent-color:var(--berry)}
 .setup .link{justify-self:start}
 .start{position:fixed;inset:auto 0 0;background:var(--deep);display:flex;justify-content:flex-end;align-items:center;gap:24px;padding:14px 28px;z-index:2}
-dialog{margin:auto;border:0;border-radius:18px;background:var(--pine);color:var(--snow);padding:24px;max-width:min(1150px,95vw);max-height:95vh}
-dialog::backdrop{background:#03150fd9}
-.edit{display:grid;grid-template-columns:auto auto;gap:20px 26px;justify-content:center}
-.edit figure{display:grid;gap:8px;align-content:start;justify-items:center}
-.full{position:relative;overflow:hidden;cursor:crosshair;touch-action:none}
-.edit img,.edit canvas{display:block;max-width:min(42vw,500px);max-height:52vh;user-select:none}
-.tools{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:20px 28px;align-items:end}
-fieldset{border:0;padding:0}
-legend{font-weight:600;margin-bottom:6px}
-.opt{display:inline-flex;position:relative}
-.opt input{position:absolute;opacity:0}
-.opt span{padding:.6em 1em;background:var(--fir);border-radius:10px;margin-right:6px;cursor:pointer}
-.opt :checked+span{background:var(--snow);color:var(--deep)}
-.opt :focus-visible+span{outline:3px solid var(--gold)}
 #toast{position:fixed;left:50%;bottom:96px;transform:translate(-50%,20px);background:var(--snow);color:var(--deep);font-weight:600;font-size:17px;padding:12px 20px;border-radius:12px;opacity:0;pointer-events:none;transition:.25s;z-index:9}
 #toast.on{opacity:1;transform:translate(-50%)}
 
@@ -143,7 +127,7 @@ legend{font-weight:600;margin-bottom:6px}
 .joincard .qr{flex:none}
 .joincard strong{font-family:var(--show);font-weight:400;letter-spacing:.08em}
 .v-lobby main{display:grid;grid-template-columns:1fr auto;gap:5vw;align-items:center}
-.v-lobby h1{font-size:15vh;color:var(--pink)}
+.v-lobby h1{font-size:12vh;color:var(--pink)}
 .v-lobby .left{display:grid;gap:3.2vh;justify-items:start}
 .v-lobby .left>p{font-size:3.4vh;max-width:24em}
 .v-lobby h2{font-size:3.6vh;margin-bottom:1.4vh}
@@ -191,7 +175,7 @@ aside p{font-size:3.2vh}
 .v-final h1{font-size:12vh;color:var(--pink)}
 .v-final p{white-space:pre-wrap;opacity:.9}
 .podium{display:flex;align-items:flex-end;gap:1.5vw}
-.step{width:21vw;display:grid;gap:.5vh}
+.step{width:16.5vw;display:grid;gap:.5vh}
 .step span{font-weight:800;font-size:4.2vh;overflow-wrap:anywhere;line-height:1.1}
 .step i{font:400 8vh/1 var(--show);border-radius:1.5vh 1.5vh 0 0;padding-top:2vh;background:var(--fir);animation:grow .7s both cubic-bezier(.2,.8,.2,1);transform-origin:bottom}
 .s1 i{height:34vh;background:var(--berry);animation-delay:.9s}
@@ -228,3 +212,17 @@ aside p{font-size:3.2vh}
 .sends .ok{background:#16754b}
 .sends .bad{background:#b81a30}
 .slides .empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;font-size:8vh;color:var(--pink);padding:10vw}
+
+/* ---------- music player: kept clear of the photo, the codes and the scores ---------- */
+#music{position:fixed;z-index:5;width:max(200px,35.6vh);height:max(200px,20vh);left:2vw;bottom:2.5vh;border-radius:12px;overflow:hidden;background:#000}
+#music iframe{display:block;width:100%;height:100%;border:0}
+.v-question[data-music] #music,.v-reveal[data-music] #music{left:auto;right:4vw}
+.v-question[data-music] aside,.v-reveal[data-music] aside{justify-content:flex-start;padding:3vh 0 calc(max(200px,20vh) + 1vh);overflow:hidden}
+.v-question[data-music] #people{min-height:15vh}
+.v-question[data-music] .chips{max-height:9vh}
+.v-lobby[data-music] main,.v-scores[data-music] main{padding-bottom:calc(max(200px,20vh) + 4vh)}
+.v-lobby[data-music] .joincard{margin-bottom:calc(-1*max(200px,20vh))}
+.v-lobby[data-music] .left{gap:2.2vh}
+.v-lobby[data-music] h1{font-size:10vh}
+.v-lobby[data-music] .chips{max-height:12vh}
+.v-scores[data-music] .ranks.two{font-size:2.6vh}

@@ -15,7 +15,7 @@ function joinScreen() {
     if (wanted.length < 6) { note = 'The room code has 6 letters and numbers.'; return joinScreen(); }
     if (name) enter(wanted);
   };
-  app.replaceChildren(lights(12), h('main.center', {}, h('h1', {}, 'Unwrapped'), note && h('p.note', {}, note),
+  app.replaceChildren(lights(12), h('main.center', {}, h('h1', {}, 'Noël Famille Petit'), note && h('p.note', {}, note),
     h('form', { onsubmit: submit }, h('label', { htmlFor: 'n' }, 'Your first name'), n,
       code.length === 6 ? h('p.small', {}, `Room ${code}`) : [h('label', { htmlFor: 'c' }, 'Room code from the TV'), c],
       h('button.btn', {}, 'Join the game'))));

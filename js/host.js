@@ -1,17 +1,19 @@
 import { Game, makeChoices, shuffle, norm, cleanName } from './game.js';
 import { connect, rid } from './net.js';
 import * as db from './store.js';
-import { Stage, DEFAULTS, crop, ellipse } from './stage.js';
+import { Stage } from './stage.js';
+import { openPack } from './pack.js';
+import { music } from './music.js';
 import { h, $, qr, lights, snow, sound, keepAwake } from './ui.js';
 
 const app = $('#app');
 let names = db.load('names', []);
-let cfg = { duration: 20, choices: 6, max: 0, auto: true, skipOwn: true, secs: 8, order: 'shuffle', videoSound: false, showQr: true, guests: true, sound: true, ...db.load('cfg', {}) };
+let cfg = { duration: 20, choices: 6, max: 0, auto: true, skipOwn: true, secs: 8, order: 'shuffle', videoSound: false, showQr: true, guests: true, music: true, volume: 15, sound: true, ...db.load('cfg', {}) };
 let code = db.load('code') ?? rid(6), played = db.load('played', {});
 let photos = [], slides = [], tab = 'game', view = 'setup', busy = '', net = null, relays = 0;
 let game = new Game(db.load('game')), timer = 0, pushT = 0, raf = 0, stage = null, stopSlides = null, idleT = 0, toastT = 0;
 const online = new Map(), thumbs = new Map();
-db.save('code', code); sound.mute(!cfg.sound);
+db.save('code', code); sound.mute(!cfg.sound); music.volume(cfg.volume);
 
 const addUrl = () => new URL('add.html#' + code, location.href).href;
 const joinUrl = () => new URL('play.html#' + code, location.href).href;
@@ -101,11 +103,11 @@ const field = (label, ctl) => h('label.field', {}, h('span', {}, label), ctl);
 const pick = (k, opts) => h('select', { onchange: e => { cfg[k] = opts[e.target.selectedIndex][0]; saveCfg(); } }, opts.map(([v, t]) => h('option', { value: v, selected: cfg[k] === v }, t)));
 const check = (k, label) => h('label.check', {}, h('input', { type: 'checkbox', checked: cfg[k], onchange: e => { cfg[k] = e.target.checked; saveCfg(); if (k === 'guests') { push(); setup(); } } }), label);
 function setup() {
-  stop(); view = 'setup'; document.body.className = 'host';
+  stop(); music.stop(); view = 'setup'; document.body.className = 'host';
   if (document.fullscreenElement) document.exitFullscreen();
   const top = window.scrollY;
   app.replaceChildren(h('div.setup', {},
-    h('header.bar', {}, h('h1', {}, 'Unwrapped'),
+    h('header.bar', {}, h('h1', {}, 'Noël Famille Petit'),
       h('nav', {}, [['game', 'Guessing game'], ['slides', 'Slideshow']].map(([id, t]) => h('button' + (tab === id ? '.on' : ''), { onclick: () => { tab = id; setup(); } }, t))),
       h('span', { id: 'status' })),
     busy && h('p.busy', {}, busy),
@@ -125,6 +127,8 @@ function dropzone(label, hint, accept, fn) {
 // A drop that misses the box must not make the browser leave the page.
 for (const ev of ['dragover', 'drop']) addEventListener(ev, e => e.preventDefault());
 
+const musicFields = () => h('div.fields', {}, check('music', 'Play Mariah Carey on the TV'),
+  field('Music volume', h('input', { type: 'range', min: 1, max: 60, value: cfg.volume, oninput: e => { cfg.volume = +e.target.value; music.volume(cfg.volume); saveCfg(); } })));
 function gameTab() {
   const n = ready().length, todo = photos.length - n, people = Object.keys(game.players).length;
   const add = h('input', { id: 'addname', placeholder: 'Add names, separated by commas', 'aria-label': 'Names', autocomplete: 'off' });
@@ -139,15 +143,14 @@ function gameTab() {
       h('form.row', { onsubmit: addNames }, add, h('button.btn', {}, 'Add')),
       h('div.chips', {}, names.map(x => h('span.chip', {}, x, h('button', { 'aria-label': `Remove ${x}`, onclick: () => dropName(x) }, '×'))))),
     h('section', {}, h('h2', {}, 'Photos to guess'),
-      dropzone('Drop photos here, or click to choose', 'iPhone photos work too. They stay on this laptop.', 'image/*,.heic,.heif', addPhotos),
+      !photos.length && !busy && h('p', {}, 'No photos yet. Open the private host link to load them.'),
       todo > 0 && h('p.warn', {}, todo === 1 ? '1 photo still needs a name before it can be played.' : `${todo} photos still need a name before they can be played.`),
-      photos.length > 0 && h('p', {}, 'Click a photo to choose which part is hidden, and how.'),
       h('div.grid', {}, photos.map(card))),
     h('section', {}, h('h2', {}, 'Rules'), h('div.fields', {},
       field('Time per photo', pick('duration', [[10, '10 seconds'], [15, '15 seconds'], [20, '20 seconds'], [30, '30 seconds'], [45, '45 seconds']])),
       field('Names to choose from', pick('choices', [[4, '4 names'], [6, '6 names'], [8, '8 names'], [0, 'Everyone']])),
       field('Photos per game', pick('max', [[0, 'All of them'], [5, '5'], [10, '10'], [15, '15'], [20, '20'], [30, '30']])),
-      check('auto', 'Move to the next photo automatically'), check('skipOwn', 'Players sit out their own photo'), check('sound', 'Sound effects')),
+      check('auto', 'Move to the next photo automatically'), check('skipOwn', 'Players sit out their own photo'), check('sound', 'Sound effects')), musicFields(),
       h('button.link', { onclick: newRoom }, 'Make a new room code')),
     h('footer.start', {}, h('p', {}, !n || names.length < 2 ? 'Add at least two names and one named photo.' : `${n} ${n === 1 ? 'photo' : 'photos'} ready, ${people} ${people === 1 ? 'player' : 'players'} in the room`),
       h('button.btn.big', { disabled: !n || names.length < 2, onclick: () => { fullscreen(); lobby(); } }, 'Show on the TV'))];
@@ -156,39 +159,9 @@ function card(p) {
   const setAnswer = async e => { p.answer = names[e.target.selectedIndex - 1] ?? ''; await db.put('photos', p); setup(); };
   const remove = async () => { if (!confirm('Delete this photo from the game?')) return; await db.del('photos', p.id); photos = photos.filter(q => q !== p); forget(p.id); setup(); };
   return h('article.card' + (names.includes(p.answer) ? '' : '.todo'), {},
-    h('button.pic', { 'aria-label': 'Adjust what is hidden', onclick: () => edit(p) }, h('img', { src: thumb(p), alt: '' }), marker(p), h('span', {}, p.effect === 'zoom' ? 'Zoom' : 'Blur')),
+    h('div.pic', {}, h('img', { src: thumb(p), alt: '' }), h('span', {}, p.prompt === 'whose' ? 'Whose?' : 'Who?')),
     h('div.row', {}, h('select', { 'aria-label': 'Who is it?', onchange: setAnswer }, h('option', {}, 'Who is it?'), names.map(x => h('option', { selected: p.answer === x }, x))),
       h('button.x', { 'aria-label': 'Delete photo', onclick: remove }, '×')));
-}
-function marker(p) {
-  const pc = x => x * 100 + '%';
-  if (p.effect === 'zoom') { const c = crop(p); return h('i.mark', { style: { left: pc(c.x), top: pc(c.y), width: pc(c.s), height: pc(c.s) } }); }
-  const e = ellipse(p); return h('i.mark.round', { style: { left: pc(p.fx - e.rx), top: pc(p.fy - e.ry), width: pc(e.rx * 2), height: pc(e.ry * 2) } });
-}
-async function edit(p) {
-  const dlg = $('#editor'), img = new Image(); img.src = thumb(p); await img.decode(); img.draggable = false;
-  const cv = h('canvas'), st = new Stage(cv), holder = h('div.full', {}, img);
-  const paint = () => { holder.querySelector('.mark')?.remove(); holder.append(marker(p)); st.set(img, p, 700); st.draw(0); };
-  const todo = photos.find(q => q !== p && !names.includes(q.answer));
-  const radio = (k, v, t) => h('label.opt', {}, h('input', { type: 'radio', name: k, checked: p[k] === v, onchange: () => { p[k] = v; paint(); } }), h('span', {}, t));
-  const clamp = v => Math.min(1, Math.max(0, v));
-  const aim = e => { const r = img.getBoundingClientRect(); p.fx = clamp((e.clientX - r.left) / r.width); p.fy = clamp((e.clientY - r.top) / r.height); paint(); };
-  let drag = false;
-  holder.onpointerdown = e => { drag = true; holder.setPointerCapture(e.pointerId); aim(e); };
-  holder.onpointermove = e => drag && aim(e);
-  holder.onpointerup = holder.onpointercancel = () => drag = false;
-  const close = async next => { await db.put('photos', p); dlg.close(); setup(); if (next) edit(next); };
-  dlg.oncancel = e => { e.preventDefault(); close(); };
-  dlg.replaceChildren(h('div.edit', {},
-    h('figure', {}, h('figcaption', {}, 'Click or drag to choose the spot'), holder),
-    h('figure', {}, h('figcaption', {}, 'What the TV shows at the start'), cv),
-    h('div.tools', {},
-      h('fieldset', {}, h('legend', {}, 'Hide it with'), radio('effect', 'zoom', 'Close zoom'), radio('effect', 'blur', 'Blur')),
-      h('fieldset', {}, h('legend', {}, 'Question'), radio('prompt', 'who', 'Who is this?'), radio('prompt', 'whose', 'Whose is this?')),
-      field('Size of the spot', h('input', { type: 'range', min: .15, max: .75, step: .01, value: p.size, oninput: e => { p.size = +e.target.value; paint(); } })),
-      field('Answer', h('select', { onchange: e => p.answer = names[e.target.selectedIndex - 1] ?? '' }, h('option', {}, 'Choose a name'), names.map(x => h('option', { selected: x === p.answer }, x)))),
-      h('div.row', {}, h('button.btn', { onclick: () => close() }, 'Done'), todo && h('button.btn.quiet', { onclick: () => close(todo) }, 'Next unnamed photo')))));
-  paint(); if (!dlg.open) dlg.showModal();
 }
 async function importAll(files, one, what) {
   if (busy || !files.length) return;
@@ -200,12 +173,27 @@ async function importAll(files, one, what) {
   busy = ''; if (view === 'setup') setup();
   if (bad.length) toast(`Could not open ${bad.slice(0, 3).join(', ')}${bad.length > 3 ? ` and ${bad.length - 3} more` : ''}.`);
 }
-const addPhotos = files => importAll(files, async (f, at) => {
-  const { blob, w, h } = await db.importImage(f);
-  const words = ` ${norm(f.name.replace(/\.\w+$/, '').replace(/[^\p{L}\p{M}]+/gu, ' '))} `; // "Ana beach.jpg" is already named
-  const p = { id: rid(), at, blob, w, h, ...DEFAULTS, ...(photos.length % 2 ? { effect: 'blur' } : { effect: 'zoom', size: .24 }), prompt: 'who', answer: names.find(n => words.includes(` ${norm(n)} `)) ?? '' };
-  await db.put('photos', p); photos.push(p);
-}, 'photo');
+// Loads the encrypted photos that were published with the site, once per version.
+async function loadPack() {
+  const k = new URLSearchParams(location.hash.slice(1)).get('k');
+  if (k) { db.save('key', k); history.replaceState(null, '', location.pathname); }
+  const secret = db.load('key'); if (!secret) return;
+  let pack;
+  try { pack = await openPack(secret); }
+  catch (e) { if (!photos.length) toast(e.message === 'missing' ? 'The photos are not on the site yet.' : 'Could not open the photos. Check the host link and the internet connection.'); return; }
+  if (pack.version === db.load('pack') && photos.length) return;
+  const next = [], say = t => { busy = t; const b = $('.busy'); if (b) b.textContent = t; else if (view === 'setup') setup(); };
+  try {
+    for (const [i, p] of pack.photos.entries()) {
+      say(`Loading photo ${i + 1} of ${pack.photos.length}…`);
+      const { blob, w, h } = await db.importImage(p.file), clear = p.clear && (await db.importImage(p.clear)).blob;
+      next.push({ id: rid(), at: i, blob, w, h, clear, answer: p.answer, prompt: p.prompt });
+    }
+    await db.clear('photos'); for (const p of next) await db.put('photos', p);
+    photos.forEach(p => forget(p.id)); photos = next; names = pack.names; saveNames(); db.save('pack', pack.version);
+  } catch (e) { console.warn(e); toast('The photos could not be loaded. Reload the page to try again.'); }
+  busy = ''; if (view === 'setup') setup();
+}
 const addSlides = files => importAll(files, async (f, at) => {
   const s = { id: rid(), at, video: db.isVideo(f) };
   if (s.video) { await db.checkVideo(f); s.blob = f; } else s.blob = (await db.importImage(f, 2560)).blob;
@@ -223,13 +211,14 @@ function slidesTab() {
     h('section', {}, h('h2', {}, 'How it plays'), h('div.fields', {},
       field('Time per photo', pick('secs', [[5, '5 seconds'], [8, '8 seconds'], [12, '12 seconds'], [20, '20 seconds'], [30, '30 seconds']])),
       field('Order', pick('order', [['shuffle', 'Shuffled'], ['added', 'As added']])),
-      check('guests', 'Guests can add photos from their phones'), check('showQr', 'Show the QR code'), check('videoSound', 'Play sound from videos'))),
+      check('guests', 'Guests can add photos from their phones'), check('showQr', 'Show the QR code'), check('videoSound', 'Play sound from videos')), musicFields()),
     h('footer.start', {}, h('p', {}, slides.length ? `${slides.length} in the slideshow` : cfg.guests ? 'Empty for now. Guests can add the first photo.' : 'Add a photo or a video first.'),
       h('button.btn.big', { disabled: !slides.length && !cfg.guests, onclick: () => { fullscreen(); slideshow(); } }, 'Start the slideshow'))];
 }
 
 /* ---------- TV ---------- */
-function fullscreen() { sound.unlock(); keepAwake(); document.documentElement.requestFullscreen?.().catch(() => {}); }
+const startMusic = () => music.start(() => toast('The music could not play. Check the internet connection.'));
+function fullscreen() { if (cfg.music) startMusic(); sound.unlock(); keepAwake(); document.documentElement.requestFullscreen?.().catch(() => {}); }
 function stop() { clearTimeout(timer); cancelAnimationFrame(raf); stopSlides?.(); stopSlides = null; }
 function tv(cls, ...kids) {
   stop(); view = cls; $('#toast').className = ''; document.body.className = 'host tv v-' + cls;
@@ -244,7 +233,8 @@ function controls() {
     playing && b('End game', () => confirm('End the game now and show the winners?') && final()),
     show && b('Remove this one', () => stopSlides?.remove()),
     !playing && !show && (slides.length > 0 || cfg.guests) && b('Slideshow', slideshow), show && ready().length > 0 && b('Go to the game', lobby),
-    b('Full screen', () => document.fullscreenElement ? document.exitFullscreen() : fullscreen()),
+    b('Full screen', () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {})),
+    b(music.on ? 'Music off' : 'Music on', e => { cfg.music = !music.on; saveCfg(); cfg.music ? startMusic() : music.stop(); e.currentTarget.textContent = music.on ? 'Music off' : 'Music on'; }),
     !playing && b('Back to setup', () => { game.phase = 'lobby'; push(); setup(); }));
 }
 addEventListener('mousemove', () => { document.body.classList.add('awake'); clearTimeout(idleT); idleT = setTimeout(() => document.body.classList.remove('awake'), 2500); });
@@ -257,7 +247,7 @@ const joinCard = (title, url = joinUrl()) => h('div.joincard', {}, qr(url), h('d
 function lobby() {
   game.phase = 'lobby';
   const left = game.order.slice(game.round), going = game.round > 0 && left.length > 0 && left.every(id => ready().some(p => p.id === id));
-  tv('lobby', h('main', {}, h('div.left', {}, h('h1', {}, 'Unwrapped'), h('p', {}, 'Guess the friend hiding in the photo. Two tries. Faster is better.'), h('div', { id: 'people' }),
+  tv('lobby', h('main', {}, h('div.left', {}, h('h1', {}, 'Noël Famille Petit'), h('p', {}, 'Guess who is hiding in the photo. Two tries. Faster is better.'), h('div', { id: 'people' }),
     h('div.row', {}, going && h('button.btn.big', { onclick: () => begin(true) }, `Resume at photo ${game.round + 1}`), h('button.btn.big' + (going ? '.quiet' : ''), { onclick: () => begin(false) }, going ? 'New game' : 'Start the game'))), joinCard('Scan to join')));
   snow(app); push(); paintPeople();
 }
@@ -298,7 +288,7 @@ async function ask() {
   const qid = game.q.id, cv = h('canvas'), st = new Stage(cv);
   try { await st.load(photo); } catch { toast('One photo could not be opened, so it was skipped.'); return skipBroken(); }
   if (game.q?.id !== qid || game.phase !== 'ready') return;
-  st.draw(0);
+  st.draw();
   const count = h('b', {}, '3'), wrap = h('div.wrap', {}, h('i'), h('i'), count);
   const bulbs = tv('question', h('main', {}, h('div.frame', {}, h('div.photo', {}, cv, wrap)),
     h('aside', {}, h('p', {}, `Photo ${game.round + 1} of ${game.order.length}`), h('h1', {}, photo.prompt === 'whose' ? 'Whose is this?' : 'Who is this?'), h('div', { id: 'people' }), h('div.mini', {}, qr(joinUrl()), h('span', {}, `Join late: ${code}`)))));
@@ -309,11 +299,11 @@ async function ask() {
 function open() {
   clearTimeout(timer);
   game.open(performance.now()); push(); sound.go(); stage.wrap.classList.add('open'); paintPeople();
-  const { st, bulbs } = stage, q = game.q; let sec = 5;
+  const { bulbs } = stage, q = game.q; let sec = 5;
   timer = setTimeout(reveal, q.duration);
   const loop = () => {
     const t = Math.min(1, (performance.now() - q.startedAt) / q.duration), left = (1 - t) * q.duration / 1000;
-    st.draw(t); bulbs.set(1 - t);
+    bulbs.set(1 - t);
     if (left <= sec && sec > 0) { sec--; sound.tick(); }
     raf = requestAnimationFrame(loop);
   };
@@ -321,14 +311,14 @@ function open() {
 }
 function reveal() {
   if (game.phase !== 'question') return;
-  const q = game.q, t0 = Math.min(1, (performance.now() - q.startedAt) / q.duration), { photo, st, cv } = stage;
+  const q = game.q, { photo, st, cv } = stage;
   game.reveal(); saveGame(); played[photo.id] = (played[photo.id] ?? 0) + 1; db.save('played', played); push();
   const right = Object.entries(q.by).filter(([id, e]) => e.ok && game.players[id]).sort((a, b) => b[1].gain - a[1].gain);
   const line = ([id, e], i) => h('li', { style: { '--i': i } }, h('span', {}, game.players[id].name), game.players[id].streak > 1 && h('em', {}, `x${game.players[id].streak}`), h('b', {}, `+${num(e.gain)}`));
   tv('reveal', h('main', {}, h('div.frame', {}, h('div.photo', {}, cv)), h('aside', {}, h('p', {}, photo.prompt === 'whose' ? 'It belongs to' : 'It was'), h('h1', {}, q.answer),
     right.length ? h('ol.gains', {}, right.slice(0, 6).map(line), right.length > 6 && h('li', {}, h('span', {}, `and ${right.length - 6} more`))) : h('p', {}, 'Nobody got it!'))));
   fit(cv, photo); sound.reveal();
-  const s = performance.now(), loop = () => { const u = Math.min(1, (performance.now() - s) / 1100); st.draw(t0, 1 - (1 - u) ** 3); if (u < 1) raf = requestAnimationFrame(loop); };
+  const s = performance.now(), loop = () => { const u = Math.min(1, (performance.now() - s) / 1100); st.draw(1 - (1 - u) ** 3); if (u < 1) raf = requestAnimationFrame(loop); };
   loop();
   if (cfg.auto) timer = setTimeout(next, 6500);
 }
@@ -400,6 +390,6 @@ async function main() {
     if (!ok) return app.replaceChildren(h('div.setup', {}, h('h1', {}, 'Already open'), h('p', {}, 'The game is open in another tab. Use that one, or close it and reload this page.')));
   }
   try { [photos, slides] = await Promise.all([db.all('photos'), db.all('slides')]); } catch { toast('This browser is not letting the page save photos. Avoid private windows.'); }
-  setup(); openRoom().catch(() => toast('Could not open the room. Reload the page.'));
+  setup(); loadPack(); openRoom().catch(() => toast('Could not open the room. Reload the page.'));
 }
 main();
