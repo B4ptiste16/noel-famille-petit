@@ -5,7 +5,9 @@ Needs: pip install pillow pillow-heif
 
 private/photos.json is created on the first run, and can be edited:
   {"photos": [{"file": "IMG_1.heic", "blur": [[0.3, 0.1, 0.4, 0.6]], "answer": "", "prompt": "who"}]}
-"blur" is "all", or a list of areas as [left, top, width, height], each a fraction of the picture.
+"blur" is "all", "light" (for views with nobody in them), or a list of areas as [left, top, width, height],
+each a fraction of the picture. Add "text" as a fifth item to hide a caption.
+"crop" is one such area, and cuts both versions down to it.
 "answer" can stay empty: the host then picks the name on the setup page.
 """
 import hashlib
@@ -25,13 +27,16 @@ def hide(im, areas):
     w, h = im.size
     if areas == 'all':
         return im.filter(ImageFilter.GaussianBlur(max(w, h) * 0.035))
+    if areas == 'light':
+        return im.filter(ImageFilter.GaussianBlur(max(w, h) * 0.008))
     out = im.copy()
-    for x, y, aw, ah in areas:
+    for x, y, aw, ah, *kind in areas:
         # The blur grows with the area, so a big face is hidden as well as a small one.
-        strength = min(aw * w, ah * h) * 0.16
+        strength = min(aw * w, ah * h) * (0.3 if kind else 0.16)
         mask = Image.new('L', im.size, 0)
-        ImageDraw.Draw(mask).ellipse([x * w, y * h, (x + aw) * w, (y + ah) * h], fill=255)
-        mask = mask.filter(ImageFilter.GaussianBlur(strength * 0.25))
+        box, draw = [x * w, y * h, (x + aw) * w, (y + ah) * h], ImageDraw.Draw(mask)
+        (draw.rectangle if kind else draw.ellipse)(box, fill=255)
+        mask = mask.filter(ImageFilter.GaussianBlur(strength * (0.1 if kind else 0.25)))
         out.paste(im.filter(ImageFilter.GaussianBlur(strength)), (0, 0), mask)
     return out
 
@@ -50,6 +55,9 @@ def main():
         p['id'] = hashlib.sha256(raw).hexdigest()[:16]
         # Turned the right way up; saving without the metadata also drops the GPS position.
         im = ImageOps.exif_transpose(Image.open(ROOT / 'originals' / p['file'])).convert('RGB')
+        if 'crop' in p:
+            x, y, aw, ah = p['crop']
+            im = im.crop([round(x * im.width), round(y * im.height), round((x + aw) * im.width), round((y + ah) * im.height)])
         im.thumbnail((2000, 2000))
         im.save(ROOT / 'clear' / f"{p['id']}.jpg", quality=86)
         hide(im, p.get('blur', 'all')).save(ROOT / 'blurred' / f"{p['id']}.jpg", quality=82)
