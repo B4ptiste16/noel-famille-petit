@@ -62,8 +62,8 @@ export class Game {
     this.order = order; this.round = 0; this.q = null;
     for (const p of Object.values(this.players)) Object.assign(p, { score: 0, streak: 0, best: 0, hits: 0 });
   }
-  ask({ id, prompt, answer, choices, duration, skipOwn }) {
-    this.q = { id, prompt, answer, choices, duration, skipOwn, startedAt: null, by: {} };
+  ask({ id, prompt, answer, place = '', choices, duration, skipOwn }) {
+    this.q = { id, prompt, answer, place, choices, duration, skipOwn, startedAt: null, by: {} };
     this.phase = 'ready';
   }
   open(now) { this.q.startedAt = now; this.phase = 'question'; }
@@ -119,6 +119,6 @@ export class Game {
       q: q && this.phase !== 'lobby' && this.phase !== 'final' ? { id: q.id, prompt: q.prompt, dur: q.duration,
         ...(this.phase !== 'ready' && { choices: q.choices }),
         ...(this.phase === 'question' && { el: now - q.startedAt }),
-        ...(shown && { answer: q.choices.indexOf(q.answer) }) } : null };
+        ...(shown && { answer: q.choices.indexOf(q.answer), place: q.place }) } : null };
   }
 }

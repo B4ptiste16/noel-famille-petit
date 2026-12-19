@@ -46,17 +46,20 @@ async function enter(c) {
   code = c; note = ''; ls('uw.me', name); ls('uw.in', c);
   pid = ls('uw.pid.' + c); if (!pid) { pid = rid(12); ls('uw.pid.' + c, pid); }
   history.replaceState(null, '', '#' + c);
-  keepAwake(); joinedAt = Date.now(); message('Finding the room…', 'Keep this page open.');
+  keepAwake(); joinedAt = Date.now(); saidHello = seen = 0; message('Finding the room…', 'Keep this page open.');
   net?.close(); net = null;
   try { net = await connect(code, 'play', { onMessage, onStatus: n => n && hello() }); }
   catch { leave('This browser could not connect. Try opening the link in Safari or Chrome.'); }
 }
-const hello = () => net?.send({ t: 'hello', pid, name });
+let saidHello = 0, seen = 0;
+const hello = () => { if (Date.now() - saidHello < 800) return; saidHello = Date.now(); net?.send({ t: 'hello', pid, name }); };
 function onMessage(m) {
   if (!net) return;
   if (m.t === 'kick' && m.pid === pid) { ls('uw.pid.' + code, ''); return leave('You were taken out of the room. You can join again.'); }
   if (m.t !== 'state') return;
   heard = Date.now();
+  if (m.n <= seen) return; // the slower relay can deliver old news late
+  seen = m.n;
   if (!m.players[pid]) return hello();
   state = m; render(); paintLead();
 }
@@ -110,10 +113,10 @@ function render() {
       if (justMissed) shake();
       break;
     case 'reveal': {
-      const ans = q.choices[q.answer];
+      const ans = q.choices[q.answer], where = q.place ? ` ${q.place}.` : '';
       if (me.own) big('Your secret is out', q.prompt === 'whose' ? 'Tell everyone about it!' : 'Tell everyone what you were doing!', 'own');
-      else if (me.o) big(`+${num(me.g)}`, `The answer was ${ans}. You are ${ord(me.r)}.`, 'good');
-      else big(ans, tries ? 'That was the answer. Get the next one!' : 'That was the answer. You did not guess in time.', 'bad');
+      else if (me.o) big(`+${num(me.g)}`, `It was ${ans}.${where} You are ${ord(me.r)}.`, 'good');
+      else big(ans, `${q.place ? q.place + '. ' : ''}${tries ? 'Get the next one!' : 'You did not guess in time.'}`, 'bad');
       break;
     }
     case 'board': tone(''); app.replaceChildren(head(me), h('main', {}, h('h2', {}, `You are ${ord(me.r)}`), board())); break;

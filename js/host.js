@@ -23,12 +23,19 @@ const saveNames = () => db.save('names', names);
 const ready = () => photos.filter(p => names.includes(p.answer));
 const num = n => n.toLocaleString('en');
 const toast = m => { const t = $('#toast'); t.textContent = m; t.className = 'on'; clearTimeout(toastT); toastT = setTimeout(() => t.className = '', 6000); };
-const thumb = p => { if (!thumbs.has(p.id)) thumbs.set(p.id, URL.createObjectURL(p.blob)); return thumbs.get(p.id); };
-const forget = id => { if (thumbs.has(id)) URL.revokeObjectURL(thumbs.get(id)); thumbs.delete(id); };
+const thumb = (p, blob = p.blob, k = p.id) => { if (!thumbs.has(k)) thumbs.set(k, URL.createObjectURL(blob)); return thumbs.get(k); };
+const forget = id => { for (const k of [id, id + ':clear']) { if (thumbs.has(k)) URL.revokeObjectURL(thumbs.get(k)); thumbs.delete(k); } };
 
 /* ---------- network ---------- */
 const isOn = pid => Date.now() - (online.get(pid) ?? 0) < 14000;
-function push() { if (!pushT) pushT = setTimeout(() => { pushT = 0; net?.send({ ...game.view(performance.now()), add: +cfg.guests, go: goLabel() }); }, 100); }
+// Numbered, because the two relays can deliver out of order. The first change goes out at once;
+// those right behind it are grouped, more so with a crowd, as every phone receives every update.
+let seq = Date.now(), pushed = 0;
+function push() {
+  if (pushT) return;
+  const gap = Object.keys(game.players).length > 12 ? 250 : 100;
+  pushT = setTimeout(() => { pushT = 0; pushed = performance.now(); net?.send({ ...game.view(pushed), n: ++seq, add: +cfg.guests, go: goLabel() }); }, Math.max(0, pushed + gap - performance.now()));
+}
 async function openRoom() {
   net?.close(); net = null; relays = 0; const mine = code;
   const n = await connect(code, 'host', {
@@ -115,7 +122,7 @@ function setup() {
       h('span', { id: 'status' })),
     busy && h('p.busy', {}, busy),
     tab === 'game' ? gameTab() : slidesTab()));
-  paintStatus(); window.scrollTo(0, top);
+  paintStatus(); paintCounts(); window.scrollTo(0, top);
 }
 function paintStatus() {
   const s = $('#status'), w = $('#offline');
@@ -131,7 +138,6 @@ function dropzone(label, hint, accept, fn) {
 for (const ev of ['dragover', 'drop']) addEventListener(ev, e => e.preventDefault());
 
 function gameTab() {
-  const n = ready().length, todo = photos.length - n, people = Object.keys(game.players).length;
   const add = h('input', { id: 'addname', placeholder: 'Add names, separated by commas', 'aria-label': 'Names', autocomplete: 'off' });
   const addNames = e => {
     e.preventDefault();
@@ -145,7 +151,7 @@ function gameTab() {
       h('div.chips', {}, names.map(x => h('span.chip', {}, x, h('button', { 'aria-label': `Remove ${x}`, onclick: () => dropName(x) }, '×'))))),
     h('section', {}, h('h2', {}, 'Photos to guess'),
       !photos.length && !busy && h('p', {}, 'No photos yet. Open the private host link to load them.'),
-      todo > 0 && h('p.warn', {}, todo === 1 ? '1 photo still needs a name before it can be played.' : `${todo} photos still need a name before they can be played.`),
+      h('p.warn', { id: 'todo' }),
       h('div.grid', {}, photos.map(card))),
     h('section', {}, h('h2', {}, 'Rules'), h('div.fields', {},
       field('Time per photo', pick('duration', [[10, '10 seconds'], [15, '15 seconds'], [20, '20 seconds'], [30, '30 seconds'], [45, '45 seconds']])),
@@ -153,16 +159,29 @@ function gameTab() {
       field('Photos per game', pick('max', [[0, 'All of them'], [5, '5'], [10, '10'], [15, '15'], [20, '20'], [30, '30']])),
       check('autoNext', 'Move on without waiting for Next'), check('skipOwn', 'Players sit out their own photo'), check('sound', 'Sound effects')),
       h('button.link', { onclick: newRoom }, 'Make a new room code')),
-    h('footer.start', {}, h('p', {}, !n || names.length < 2 ? 'Add at least two names and one named photo.' : `${n} ${n === 1 ? 'photo' : 'photos'} ready, ${people} ${people === 1 ? 'player' : 'players'} in the room`),
-      h('button.btn.big', { disabled: !n || names.length < 2, onclick: () => { fullscreen(); lobby(); } }, 'Show on the TV'))];
+    h('footer.start', {}, h('p', { id: 'count' }), h('button.btn.big', { id: 'showtv', onclick: () => { fullscreen(); lobby(); } }, 'Show on the TV'))];
 }
+// Kept apart from the page itself, so that naming a photo never redraws the list being worked through.
+function paintCounts() {
+  const warn = $('#todo'); if (!warn) return;
+  const n = ready().length, todo = photos.length - n, people = Object.keys(game.players).length, ok = n > 0 && names.length > 1;
+  warn.hidden = !todo; warn.textContent = todo === 1 ? '1 photo still needs a name before it can be played.' : `${todo} photos still need a name before they can be played.`;
+  $('#count').textContent = ok ? `${n} ${n === 1 ? 'photo' : 'photos'} ready, ${people} ${people === 1 ? 'player' : 'players'} in the room` : 'Add at least two names and one named photo.';
+  $('#showtv').disabled = !ok;
+}
+const cleanPlace = s => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
 function card(p) {
-  const setAnswer = async e => { p.answer = names[e.target.selectedIndex - 1] ?? ''; await db.put('photos', p); setup(); };
-  const remove = async () => { if (!confirm('Delete this photo from the game?')) return; await db.del('photos', p.id); photos = photos.filter(q => q !== p); forget(p.id); setup(); };
+  const keep = () => db.put('photos', p).catch(() => toast('This browser could not save that. Free some disk space.'));
+  const setAnswer = e => { p.answer = names[e.target.selectedIndex - 1] ?? ''; e.target.closest('.card').classList.toggle('todo', !p.answer); paintCounts(); keep(); };
+  const setPlace = e => { p.place = cleanPlace(e.target.value); keep(); };
+  const remove = async () => { if (!confirm('Delete this photo from the game?')) return; await db.del('photos', p.id); db.save('dropped', [...db.load('dropped', []), p.id]); photos = photos.filter(q => q !== p); forget(p.id); setup(); };
+  const asks = () => p.prompt === 'whose' ? 'Whose is this?' : 'Who is this?', flip = e => { p.prompt = p.prompt === 'whose' ? 'who' : 'whose'; e.currentTarget.textContent = asks(); keep(); };
   return h('article.card' + (names.includes(p.answer) ? '' : '.todo'), {},
-    h('div.pic', {}, h('img', { src: thumb(p), alt: '' }), h('span', {}, p.prompt === 'whose' ? 'Whose?' : 'Who?')),
+    h('div.pic', {}, h('img', { src: p.clear ? thumb(p, p.clear, p.id + ':clear') : thumb(p), alt: '' }), p.clear && h('img.inset', { src: thumb(p), alt: 'Blurred version' }),
+      h('button.ask', { title: 'Change the question', onclick: flip }, asks())),
     h('div.row', {}, h('select', { 'aria-label': 'Who is it?', onchange: setAnswer }, h('option', {}, 'Who is it?'), names.map(x => h('option', { selected: p.answer === x }, x))),
-      h('button.x', { 'aria-label': 'Delete photo', onclick: remove }, '×')));
+      h('button.x', { 'aria-label': 'Delete photo', onclick: remove }, '×')),
+    h('input', { className: 'place', placeholder: 'Town', 'aria-label': 'Town', maxLength: 40, autocomplete: 'off', value: p.place ?? '', oninput: setPlace }));
 }
 async function importAll(files, one, what) {
   if (busy || !files.length) return;
@@ -185,13 +204,18 @@ async function loadPack() {
   if (pack.version === db.load('pack') && photos.length) return;
   const next = [], say = t => { busy = t; const b = $('.busy'); if (b) b.textContent = t; else if (view === 'setup') setup(); };
   try {
+    const dropped = db.load('dropped', []);
     for (const [i, p] of pack.photos.entries()) {
+      if (dropped.includes(p.id)) continue;
       say(`Loading photo ${i + 1} of ${pack.photos.length}…`);
       const { blob, w, h } = await db.importImage(p.file), clear = p.clear && (await db.importImage(p.clear)).blob;
-      next.push({ id: rid(), at: i, blob, w, h, clear, answer: p.answer, prompt: p.prompt });
+      next.push({ id: p.id, at: i, blob, w, h, clear, answer: p.answer, place: p.place ?? '', prompt: p.prompt });
     }
-    await db.clear('photos'); for (const p of next) await db.put('photos', p);
-    photos.forEach(p => forget(p.id)); photos = next; names = pack.names; saveNames(); db.save('pack', pack.version);
+    // New photos join the old ones: names and answers already entered on this laptop stay.
+    for (const p of next) { const old = photos.find(q => q.id === p.id); if (old) { p.answer = old.answer || p.answer; p.place = old.place || p.place; p.prompt = old.prompt; } }
+    photos.forEach(p => forget(p.id)); photos = next;
+    for (const x of pack.names) if (!names.some(y => norm(y) === norm(x))) names.push(x);
+    saveNames(); await db.clear('photos'); for (const p of next) await db.put('photos', p); db.save('pack', pack.version);
   } catch (e) { console.warn(e); toast('The photos could not be loaded. Reload the page to try again.'); }
   busy = ''; if (view === 'setup') setup();
 }
@@ -269,6 +293,7 @@ function lobby() {
   snow(app); push(); paintPeople();
 }
 function paintPeople() {
+  paintCounts();
   const box = $('#people'); if (!box) return;
   const ids = Object.keys(game.players), label = id => game.players[id].name;
   if (view === 'lobby') {
@@ -278,7 +303,7 @@ function paintPeople() {
       h('button.who', { title: 'Choose who leads', 'aria-pressed': String(id === game.leader), onclick: () => setLeader(id === game.leader ? null : id) }, label(id), id === game.leader && ' leads'),
       h('button', { 'aria-label': `Remove ${label(id)}`, onclick: () => kick(id) }, '×'));
     return box.replaceChildren(...[h('h2', {}, ids.length ? `${ids.length} ${ids.length === 1 ? 'player' : 'players'}` : 'Waiting for the first player'),
-      ids.length > 0 && h('p', {}, game.players[game.leader] ? `${label(game.leader)} has the Next button on their phone.` : 'Click a name to choose who leads the game.'), h('div.chips', {}, ids.map(chip))].filter(Boolean));
+      ids.length > 0 && h('p', {}, game.players[game.leader] ? `${label(game.leader)} has the Next button on their phone.` : 'Click a name to choose who leads the game.'), h('div.chips' + (ids.length > 14 ? '.many' : ''), {}, ids.map(chip))].filter(Boolean));
   }
   if (view !== 'question') return;
   const inplay = ids.filter(id => isOn(id) && !game.isOwn(id)), done = inplay.filter(id => game.q.by[id]?.done);
@@ -308,7 +333,7 @@ async function ask() {
   clearTimeout(timer);
   const photo = photos.find(p => p.id === game.order[game.round]);
   if (!photo) return skipBroken();
-  game.ask({ id: photo.id + rid(4), prompt: photo.prompt, answer: photo.answer, choices: makeChoices(photo.answer, names, cfg.choices), duration: cfg.duration * 1000, skipOwn: cfg.skipOwn });
+  game.ask({ id: photo.id + rid(4), prompt: photo.prompt, answer: photo.answer, place: photo.place, choices: makeChoices(photo.answer, names, cfg.choices), duration: cfg.duration * 1000, skipOwn: cfg.skipOwn });
   const qid = game.q.id, cv = h('canvas'), st = new Stage(cv);
   try { await st.load(photo); } catch { toast('One photo could not be opened, so it was skipped.'); return skipBroken(); }
   if (game.q?.id !== qid || game.phase !== 'ready') return;
@@ -339,8 +364,8 @@ function reveal() {
   game.reveal(); saveGame(); played[photo.id] = (played[photo.id] ?? 0) + 1; db.save('played', played); push();
   const right = Object.entries(q.by).filter(([id, e]) => e.ok && game.players[id]).sort((a, b) => b[1].gain - a[1].gain);
   const line = ([id, e], i) => h('li', { style: { '--i': i } }, h('span', {}, game.players[id].name), game.players[id].streak > 1 && h('em', {}, `x${game.players[id].streak}`), h('b', {}, `+${num(e.gain)}`));
-  tv('reveal', h('main', {}, h('div.frame', {}, h('div.photo', {}, cv)), h('aside', {}, h('p', {}, photo.prompt === 'whose' ? 'It belongs to' : 'It was'), h('h1', {}, q.answer),
-    h('p.story', {}, photo.prompt === 'whose' ? `${q.answer}, tell us about it!` : `${q.answer}, what were you doing?`),
+  tv('reveal', h('main', {}, h('div.frame', {}, h('div.photo', {}, cv)), h('aside', {}, h('p', {}, photo.prompt === 'whose' ? 'It belongs to' : 'It was'), h('h1', {}, q.answer), q.place && h('p.where', {}, q.place),
+    h('p.story', {}, photo.prompt === 'whose' ? `${q.answer}, tell us about it!` : q.place ? `${q.answer}, what were you doing there?` : `${q.answer}, what were you doing?`),
     right.length ? h('ol.gains', {}, right.slice(0, 6).map(line), right.length > 6 && h('li', {}, h('span', {}, `and ${right.length - 6} more`))) : h('p', {}, 'Nobody got it!'), h('p.hint', { id: 'hint' }, waiting()))));
   fit(cv, photo); sound.reveal();
   const s = performance.now(), loop = () => { const u = Math.min(1, (performance.now() - s) / 1100); st.draw(1 - (1 - u) ** 3); if (u < 1) raf = requestAnimationFrame(loop); };
@@ -349,17 +374,17 @@ function reveal() {
 }
 function board() {
   game.phase = 'board'; push();
-  const list = game.ranking().slice(0, 16), left = game.order.length - game.round;
+  const list = game.ranking().slice(0, 36), cols = list.length > 20 ? 3 : list.length > 8 ? 2 : 1, left = game.order.length - game.round;
   tv('scores', h('main', {}, h('h1', {}, 'Leaderboard'),
-    h('ol.ranks' + (list.length > 8 ? '.two' : ''), { style: { '--n': Math.ceil(list.length / 2) } }, list.map((p, i) => h('li', { style: { '--i': i } }, h('i', {}, String(p.rank)), h('span', {}, p.name), p.streak > 1 && h('em', {}, `x${p.streak}`), h('b', {}, num(p.score))))),
+    h('ol.ranks' + ['', '.two', '.two.three'][cols - 1], { style: { '--n': Math.ceil(list.length / cols) } }, list.map((p, i) => h('li', { style: { '--i': Math.min(i, 12) } }, h('i', {}, String(p.rank)), h('span', {}, p.name), p.streak > 1 && h('em', {}, `x${p.streak}`), h('b', {}, num(p.score))))),
     h('p', {}, left === 1 ? 'Last photo coming up' : `${left} photos to go`), h('p.hint', { id: 'hint' }, waiting())));
   if (cfg.autoNext) timer = setTimeout(next, 5500);
 }
 function final() {
   game.phase = 'final'; game.round = game.order.length; saveGame(); push();
   const r = game.ranking(), step = (p, n) => p && h('div.step.s' + n, {}, h('span', {}, p.name), h('b', {}, num(p.score)), h('i', {}, String(p.rank)));
-  tv('final', h('main', {}, h('h1', {}, !r[0]?.score ? 'Merry Christmas!' : r[1]?.score === r[0].score ? 'It is a tie!' : `${r[0].name} wins!`), h('div.podium', {}, step(r[1], 2), step(r[0], 1), step(r[2], 3)),
-    r.length > 3 && h('p', {}, r.slice(3, 12).map(p => `${p.rank}. ${p.name} ${num(p.score)}`).join('     ')), h('button.btn', { onclick: lobby }, 'Back to the lobby')));
+  tv('final', h('main' + (r.length > 12 ? '.many' : ''), {}, h('h1', {}, !r[0]?.score ? 'Merry Christmas!' : r[1]?.score === r[0].score ? 'It is a tie!' : `${r[0].name} wins!`), h('div.podium', {}, step(r[1], 2), step(r[0], 1), step(r[2], 3)),
+    r.length > 3 && h('p', {}, r.slice(3, 40).map(p => h('span', {}, `${p.rank}. ${p.name} ${num(p.score)}`))), h('button.btn', { onclick: lobby }, 'Back to the lobby')));
   snow(app, 110); sound.final();
 }
 function next() {

@@ -173,7 +173,7 @@ aside p{font-size:3.2vh}
 .ranks li:first-child em{color:inherit}
 .v-final main{display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:2vh;text-align:center}
 .v-final h1{font-size:12vh;color:var(--pink)}
-.v-final p{white-space:pre-wrap;opacity:.9}
+.v-final p{opacity:.9;display:flex;flex-wrap:wrap;justify-content:center;gap:.2em 1.6em}
 .podium{display:flex;align-items:flex-end;gap:1.5vw}
 .step{width:16.5vw;display:grid;gap:.5vh}
 .step span{font-weight:800;font-size:4.2vh;overflow-wrap:anywhere;line-height:1.1}
@@ -224,3 +224,20 @@ aside p{font-size:3.2vh}
 #lead button:active,#lead .sent{opacity:.6}
 .leading #app{padding-bottom:calc(110px + env(safe-area-inset-bottom))}
 .leading.lost::after{bottom:calc(104px + env(safe-area-inset-bottom))}
+
+/* ---------- photos on the setup page ---------- */
+.pic .inset{position:absolute;right:6px;top:6px;width:34%;border:3px solid var(--snow);border-radius:4px}
+.ask{position:absolute;left:6px;bottom:6px;border:0;border-radius:6px;background:var(--deep);color:var(--snow);font-size:.8rem;font-weight:600;padding:.4em .8em}
+.ask:hover{background:var(--fir)}
+.card .place{margin-top:8px;background:#e4eee7;padding:.5em .7em}
+.where{font-size:4.4vh;font-weight:800;margin-top:-1vh}
+
+/* ---------- a full house: up to 36 players ---------- */
+.v-lobby .chips.many{font-size:2.1vh;gap:.8vh;max-height:31vh}
+.ranks.three{width:92vw;font-size:2.4vh;gap:.7vh 1.4vw}
+.ranks.three li{padding:.5vh 1vw;border-radius:1vh}
+.v-final .many .s1 i{height:26vh}
+.v-final .many .s2 i{height:18vh}
+.v-final .many .s3 i{height:13vh}
+.v-final .many p{font-size:2.1vh}
+.v-final .many h1{font-size:9vh}

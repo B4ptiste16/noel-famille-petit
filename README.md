@@ -6,8 +6,8 @@ A Christmas party game for the TV. Blurred photos appear, and everyone guesses w
 
 ## Hosting a game
 
-1. On the laptop, open the private host link in Chrome or Edge. It loads the photos, names and answers.
-2. Check them on the setup page.
+1. On the laptop, open the private host link in Chrome or Edge. It loads the photos.
+2. Add everyone's names, then pick who is in each photo and type the town. The town appears with the answer.
 3. Connect the TV, then press **Show on the TV**. The setup page shows the answers, so do this last.
 4. Guests scan the QR code, type their name and play.
 5. In the lobby, click a name to choose who leads the game. That person's phone gets a button to start, show the answer and go to the next photo. Nothing moves on until they press it, so there is time to hear the story behind each photo. Space on the laptop does the same.
@@ -18,7 +18,13 @@ Move the mouse to show the TV controls. Space goes to the next step.
 
 ## Photos
 
-The game photos are published as one encrypted file, `data/photos.bin`. Only the host link contains the key. To build it, put the images and a `photos.json` in `private/` (never committed) and run `node tools/pack.mjs`, which describes the format.
+Every photo has two versions: blurred for the question, and clear for the reveal. They are published together as one encrypted file, `data/photos.bin`, and only the host link contains the key. To build it:
+
+1. Put the pictures in `private/originals/`. The `private/` folder is never committed.
+2. Run `python tools/blur.py`. It blurs the whole picture, or just the areas listed in `private/photos.json`.
+3. Run `node tools/pack.mjs`, which prints the host link.
+
+Names and answers can be filled in on the setup page. They are saved on that laptop, and stay when photos are added later.
 
 ## Scoring
 
