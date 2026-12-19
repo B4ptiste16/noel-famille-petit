@@ -1,5 +1,6 @@
 // Phones and laptop talk through two free public MQTT relays at once, so either can fail.
-// Everything is encrypted with a key derived from the room code. Photos are never sent.
+// Everything is encrypted with a key derived from the room code. Game photos are never sent;
+// photos that guests add to the slideshow are, in encrypted pieces.
 import mqtt from '../vendor/mqtt.esm.js';
 const RELAYS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -39,11 +40,13 @@ export async function connect(code, role, { onMessage, onStatus }) {
     return c;
   });
   return {
-    async send(msg) {
+    // Pass a number as 'via' to use just one relay (it picks which): photos are too big to send twice.
+    async send(msg, via) {
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const body = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify({ ...msg, _: rid(12) }))));
       const out = new Uint8Array(12 + body.length); out.set(iv); out.set(body, 12);
-      for (const c of clients) if (c.connected) c.publish(outbox, out, { qos: 0 });
+      const up = clients.filter(c => c.connected);
+      for (const c of via === undefined ? up : up.slice(via % up.length).slice(0, 1)) c.publish(outbox, out, { qos: 0 });
     },
     wake() { for (const c of clients) if (!c.connected) c.reconnect(); },
     close() { for (const c of clients) c.end(true); },

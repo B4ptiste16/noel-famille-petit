@@ -28,7 +28,7 @@ async function decode(file) {
   finally { setTimeout(() => URL.revokeObjectURL(url), 5000); }
 }
 // Any picture in, a right-way-up JPEG of sensible size out (with no location data left in it).
-export async function importImage(file, max = 2200) {
+export async function importImage(file, max = 2200, quality = 0.88) {
   let img;
   try { img = await decode(file); }
   catch (e) {
@@ -40,7 +40,7 @@ export async function importImage(file, max = 2200) {
   const c = document.createElement('canvas');
   c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
   const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
-  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88));
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', quality));
   return { blob, w: c.width, h: c.height };
 }
 // A video is kept as it is, but only if this browser can really show a frame of it.

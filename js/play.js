@@ -70,15 +70,15 @@ function render() {
   const me = state.players[pid], q = state.q, tries = me.t?.length ?? 0, live = state.phase === 'question';
   if (live && !(q.id in startedAt)) startedAt = { [q.id]: performance.now() - q.el };
   if (pending && (!live || pending.qid !== q.id || me.d || me.t?.includes(pending.choice))) { clearInterval(pending.timer); pending = null; }
-  const k = [state.phase, q?.id, tries, me.d, me.own].join(), [, lastQ, lastTries] = key.split(',');
+  const k = [state.phase, q?.id, tries, me.d, me.own, state.phase === 'lobby' ? [me.n, me.s, state.add] : ''].join(), [, lastQ, lastTries] = key.split(',');
   // Leave the screen alone unless something that matters here changed, so taps are never lost.
-  if (k === key && !['lobby', 'board', 'final'].includes(state.phase)) return;
+  if (k === key && !['board', 'final'].includes(state.phase)) return;
   const justMissed = live && lastQ === q.id && tries > +lastTries && !me.o;
   key = k; bulbs = null;
   const tone = t => document.body.dataset.tone = t;
   const big = (title, sub, t = '') => { tone(t); app.replaceChildren(head(me), h('main.center', {}, h('h2', {}, title), sub && h('p', {}, sub))); };
   switch (state.phase) {
-    case 'lobby': big(`You're in, ${me.n}!`, 'Watch the TV. The game starts soon.'); break;
+    case 'lobby': big(`You're in, ${me.n}!`, 'Watch the TV. The game starts soon.'); if (state.add) app.querySelector('main').append(h('a.btn.quiet', { href: 'add.html#' + code }, 'Add photos to the slideshow')); break;
     case 'ready': big('Eyes on the TV', `Photo ${state.round + 1} of ${state.total}`); break;
     case 'question':
       if (me.own) big('This one is yours!', 'Keep a straight face. You sit this one out and your streak is safe.', 'own');

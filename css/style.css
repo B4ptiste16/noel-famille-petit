@@ -214,3 +214,17 @@ aside p{font-size:3.2vh}
 .v-slideshow .joincard span{display:none}
 .v-slideshow .joincard strong{font-size:5vh;line-height:1.1}
 @media(prefers-reduced-motion:reduce){.bulb path,.slide .in,.slide .out,.gains li,.ranks li,.step i{animation:none!important}.wrap i,.slide{transition:none}}
+
+/* ---------- guest photos ---------- */
+.pickfile{position:relative;padding:1.2em}
+.pickfile:focus-within{outline:3px solid var(--gold);outline-offset:3px}
+.pickfile:has(:disabled){opacity:.4}
+.pickfile input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.sends{list-style:none;padding:0;display:grid;gap:8px}
+.sends li{display:flex;gap:14px;align-items:center;background:var(--fir);border-radius:12px;padding:8px}
+.sends img{width:58px;height:58px;object-fit:cover;border-radius:8px;background:var(--deep)}
+.sends div{flex:1;display:grid;gap:6px;font-weight:600}
+.sends progress{width:100%;accent-color:var(--pink)}
+.sends .ok{background:#16754b}
+.sends .bad{background:#b81a30}
+.slides .empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;font-size:8vh;color:var(--pink);padding:10vw}

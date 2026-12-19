@@ -13,6 +13,8 @@ A Christmas party game for the TV. Photos appear zoomed in or blurred, and every
 5. Connect the TV, then press **Show on the TV**. The setup page shows the answers, so do steps 2 to 4 first.
 6. Guests scan the QR code, type their name and play.
 
+During the slideshow, guests scan the QR code to add their own photos. They appear next on the TV, and **Remove this one** takes the current picture out. You can turn guest photos off in the Slideshow tab.
+
 Move the mouse to show the TV controls. Space goes to the next step.
 
 ## Scoring
@@ -24,7 +26,7 @@ Move the mouse to show the TV controls. Space goes to the next step.
 
 ## How it works
 
-It is a static site with no build step and no server of its own. Photos and videos stay in the laptop's browser storage and are never uploaded. Names, guesses and scores travel between the laptop and the phones through two free public MQTT relays (EMQX and HiveMQ), encrypted with a key derived from the room code. Everyone needs an internet connection, but not the same Wi-Fi.
+It is a static site with no build step and no server of its own. Photos and videos added on the laptop stay in its browser storage and are never uploaded. Photos that guests add to the slideshow travel to the laptop through the relays below, encrypted. Names, guesses and scores travel between the laptop and the phones through two free public MQTT relays (EMQX and HiveMQ), encrypted with a key derived from the room code. Everyone needs an internet connection, but not the same Wi-Fi.
 
 Run the rule tests with `npm test`. To run it locally, serve this folder with any static web server.
 

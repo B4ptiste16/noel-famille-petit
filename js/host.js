@@ -6,13 +6,14 @@ import { h, $, qr, lights, snow, sound, keepAwake } from './ui.js';
 
 const app = $('#app');
 let names = db.load('names', []);
-let cfg = { duration: 20, choices: 6, max: 0, auto: true, skipOwn: true, secs: 8, order: 'shuffle', videoSound: false, showQr: true, sound: true, ...db.load('cfg', {}) };
+let cfg = { duration: 20, choices: 6, max: 0, auto: true, skipOwn: true, secs: 8, order: 'shuffle', videoSound: false, showQr: true, guests: true, sound: true, ...db.load('cfg', {}) };
 let code = db.load('code') ?? rid(6), played = db.load('played', {});
 let photos = [], slides = [], tab = 'game', view = 'setup', busy = '', net = null, relays = 0;
 let game = new Game(db.load('game')), timer = 0, pushT = 0, raf = 0, stage = null, stopSlides = null, idleT = 0, toastT = 0;
 const online = new Map(), thumbs = new Map();
 db.save('code', code); sound.mute(!cfg.sound);
 
+const addUrl = () => new URL('add.html#' + code, location.href).href;
 const joinUrl = () => new URL('play.html#' + code, location.href).href;
 const shortUrl = () => (location.host + location.pathname.replace(/host(\.html)?$/, '')).replace(/\/$/, '');
 const saveCfg = () => { db.save('cfg', cfg); sound.mute(!cfg.sound); };
@@ -26,7 +27,7 @@ const forget = id => { if (thumbs.has(id)) URL.revokeObjectURL(thumbs.get(id)); 
 
 /* ---------- network ---------- */
 const isOn = pid => Date.now() - (online.get(pid) ?? 0) < 14000;
-function push() { if (!pushT) pushT = setTimeout(() => { pushT = 0; net?.send(game.view(performance.now())); }, 100); }
+function push() { if (!pushT) pushT = setTimeout(() => { pushT = 0; net?.send({ ...game.view(performance.now()), add: +cfg.guests }); }, 100); }
 async function openRoom() {
   net?.close(); net = null; relays = 0; const mine = code;
   const n = await connect(code, 'host', {
@@ -37,6 +38,7 @@ async function openRoom() {
   net = n;
 }
 function onMessage(m) {
+  if (m.t === 'photo') return onPhoto(m);
   if (typeof m.pid !== 'string') return;
   const was = isOn(m.pid), known = !!game.players[m.pid];
   if (m.t === 'hello') {
@@ -55,6 +57,34 @@ function onMessage(m) {
     if (r !== 'wrong' && game.allDone(Object.keys(game.players).filter(isOn))) { clearTimeout(timer); timer = setTimeout(reveal, 900); }
   }
 }
+// Photos that guests send to the slideshow arrive in pieces, in any order.
+const incoming = new Map(), saved = new Set(), MAX_PIECES = 60, MAX_SLIDES = 1000;
+let fresh = [];
+async function onPhoto({ id, i, n, d }) {
+  if (typeof id !== 'string' || id.length > 20 || typeof d !== 'string' || d.length > 70000) return;
+  if (!Number.isInteger(n) || n < 1 || n > MAX_PIECES || !Number.isInteger(i) || i < 0 || i >= n) return;
+  const reply = r => net?.send({ t: 'got', id, ...r });
+  if (saved.has(id)) return reply({ done: 1 });
+  if (!cfg.guests) return reply({ bad: 'off' });
+  if (slides.length >= MAX_SLIDES) return reply({ bad: 'full' });
+  for (const [k, u] of incoming) if (Date.now() - u.at > 120000) incoming.delete(k);
+  if (!incoming.has(id)) { if (incoming.size >= 40) return; incoming.set(id, { n, parts: new Map(), at: 0, saving: false }); }
+  const u = incoming.get(id); if (u.n !== n) return;
+  u.at = Date.now();
+  if (!u.parts.has(i)) try { u.parts.set(i, Uint8Array.from(atob(d), c => c.charCodeAt(0))); } catch { return; }
+  reply({ have: [...u.parts.keys()] });
+  if (u.parts.size < n || u.saving) return;
+  u.saving = true;
+  try {
+    // Redrawing the picture proves that it really is one.
+    const { blob } = await db.importImage(new Blob(Array.from({ length: n }, (_, k) => u.parts.get(k)), { type: 'image/jpeg' }), 1600);
+    const s = { id: rid(), at: Date.now(), video: false, guest: true, blob };
+    await db.put('slides', s); slides.push(s); saved.add(id); reply({ done: 1 });
+    if (view === 'slideshow') { fresh.push(s); stopSlides?.arrived(); }
+    else if (view === 'setup' && tab === 'slides' && !busy) setup();
+  } catch (e) { console.warn(e); reply({ bad: 'photo' }); }
+  incoming.delete(id);
+}
 setInterval(() => { push(); paintPeople(); }, 3000);
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && net?.wake());
 function kick(pid) {
@@ -69,7 +99,7 @@ function newRoom() {
 /* ---------- setup ---------- */
 const field = (label, ctl) => h('label.field', {}, h('span', {}, label), ctl);
 const pick = (k, opts) => h('select', { onchange: e => { cfg[k] = opts[e.target.selectedIndex][0]; saveCfg(); } }, opts.map(([v, t]) => h('option', { value: v, selected: cfg[k] === v }, t)));
-const check = (k, label) => h('label.check', {}, h('input', { type: 'checkbox', checked: cfg[k], onchange: e => { cfg[k] = e.target.checked; saveCfg(); } }), label);
+const check = (k, label) => h('label.check', {}, h('input', { type: 'checkbox', checked: cfg[k], onchange: e => { cfg[k] = e.target.checked; saveCfg(); if (k === 'guests') { push(); setup(); } } }), label);
 function setup() {
   stop(); view = 'setup'; document.body.className = 'host';
   if (document.fullscreenElement) document.exitFullscreen();
@@ -187,15 +217,15 @@ function slidesTab() {
   return [
     h('section', {}, h('h2', {}, 'Photos and videos for the evening'),
       dropzone('Drop photos and videos here, or click to choose', 'They loop on the TV until you stop them.', 'image/*,video/*,.heic,.heif,.mov', addSlides),
-      h('div.grid.small', {}, slides.map(s => h('article.card', {}, h('div.pic', {}, s.video ? h('video', { muted: true, preload: 'metadata', src: thumb(s) }) : h('img', { src: thumb(s), alt: '' }), s.video && h('span', {}, 'Video')),
+      h('div.grid.small', {}, slides.map(s => h('article.card', {}, h('div.pic', {}, s.video ? h('video', { muted: true, preload: 'metadata', src: thumb(s) }) : h('img', { src: thumb(s), alt: '' }), (s.video || s.guest) && h('span', {}, s.video ? 'Video' : 'Guest')),
         h('button.x', { 'aria-label': 'Remove', onclick: () => remove(s) }, '×')))),
       slides.length > 0 && h('button.link', { onclick: removeAll }, 'Remove everything')),
     h('section', {}, h('h2', {}, 'How it plays'), h('div.fields', {},
       field('Time per photo', pick('secs', [[5, '5 seconds'], [8, '8 seconds'], [12, '12 seconds'], [20, '20 seconds'], [30, '30 seconds']])),
       field('Order', pick('order', [['shuffle', 'Shuffled'], ['added', 'As added']])),
-      check('showQr', 'Show the QR code to join the game'), check('videoSound', 'Play sound from videos'))),
-    h('footer.start', {}, h('p', {}, slides.length ? `${slides.length} in the slideshow` : 'Add a photo or a video first.'),
-      h('button.btn.big', { disabled: !slides.length, onclick: () => { fullscreen(); slideshow(); } }, 'Start the slideshow'))];
+      check('guests', 'Guests can add photos from their phones'), check('showQr', 'Show the QR code'), check('videoSound', 'Play sound from videos'))),
+    h('footer.start', {}, h('p', {}, slides.length ? `${slides.length} in the slideshow` : cfg.guests ? 'Empty for now. Guests can add the first photo.' : 'Add a photo or a video first.'),
+      h('button.btn.big', { disabled: !slides.length && !cfg.guests, onclick: () => { fullscreen(); slideshow(); } }, 'Start the slideshow'))];
 }
 
 /* ---------- TV ---------- */
@@ -212,7 +242,8 @@ function controls() {
   return h('div.controls', {},
     (show || game.phase !== 'lobby') && b('Next (space)', next),
     playing && b('End game', () => confirm('End the game now and show the winners?') && final()),
-    !playing && !show && slides.length > 0 && b('Slideshow', slideshow), show && ready().length > 0 && b('Go to the game', lobby),
+    show && b('Remove this one', () => stopSlides?.remove()),
+    !playing && !show && (slides.length > 0 || cfg.guests) && b('Slideshow', slideshow), show && ready().length > 0 && b('Go to the game', lobby),
     b('Full screen', () => document.fullscreenElement ? document.exitFullscreen() : fullscreen()),
     !playing && b('Back to setup', () => { game.phase = 'lobby'; push(); setup(); }));
 }
@@ -221,7 +252,7 @@ addEventListener('keydown', e => {
   if (view === 'setup' || e.target.closest?.('button,input,select') || !['Space', 'ArrowRight'].includes(e.code)) return;
   e.preventDefault(); if (!e.repeat) next();
 });
-const joinCard = title => h('div.joincard', {}, qr(joinUrl()), h('div', {}, h('b', {}, title), h('span', {}, shortUrl()), h('strong', {}, code)));
+const joinCard = (title, url = joinUrl()) => h('div.joincard', {}, qr(url), h('div', {}, h('b', {}, title), h('span', {}, shortUrl()), h('strong', {}, code)));
 
 function lobby() {
   game.phase = 'lobby';
@@ -328,16 +359,19 @@ function next() {
 
 /* ---------- slideshow ---------- */
 function slideshow() {
-  if (!slides.length) return;
-  game.phase = 'lobby'; push();
+  if (!slides.length && !cfg.guests) return;
+  game.phase = 'lobby'; push(); fresh = [];
   const box = h('div.slides');
-  tv('slideshow', box, cfg.showQr && joinCard('Scan to join the game'));
+  tv('slideshow', box, cfg.showQr && (cfg.guests ? joinCard('Scan to add your photos', addUrl()) : joinCard('Scan to join the game')));
   let list = [], cur = null, t = 0, dead = false, turn = 0, fails = 0;
   const drop = f => { if (!f) return; f.el.querySelector('video')?.pause(); f.el.remove(); URL.revokeObjectURL(f.url); };
   const advance = async () => {
     if (dead) return; clearTimeout(t); const me = ++turn;
-    if (!list.length) { list = cfg.order === 'shuffle' ? shuffle(slides) : [...slides]; if (list.length > 1 && list[0] === cur?.item) list.push(list.shift()); }
-    const item = list.shift(), url = URL.createObjectURL(item.blob);
+    list = list.filter(s => slides.includes(s)); fresh = fresh.filter(s => slides.includes(s));
+    if (!slides.length) { drop(cur); cur = null; if (!box.querySelector('.empty')) box.append(h('h1.empty', {}, 'Your photos go here')); return; }
+    box.querySelector('.empty')?.remove();
+    if (!list.length && !fresh.length) { list = cfg.order === 'shuffle' ? shuffle(slides) : [...slides]; if (list.length > 1 && list[0] === cur?.item) list.push(list.shift()); }
+    const item = fresh.shift() ?? list.shift(), url = URL.createObjectURL(item.blob);
     const media = item.video ? h('video', { muted: !cfg.videoSound, playsInline: true, preload: 'auto', src: url }) : h('img', { src: url, alt: '' });
     const el = h('div.slide', {}, !item.video && h('img.back', { src: url, alt: '' }), media), mine = { item, el, url };
     try {
@@ -350,7 +384,13 @@ function slideshow() {
     else t = setTimeout(advance, cfg.secs * 1000);
   };
   stopSlides = () => { dead = true; clearTimeout(t); box.querySelectorAll('video').forEach(v => v.pause()); if (cur) URL.revokeObjectURL(cur.url); };
-  stopSlides.skip = advance; advance();
+  stopSlides.skip = advance;
+  stopSlides.arrived = () => { if (!cur && slides.length === 1) advance(); };
+  stopSlides.remove = async () => {
+    const s = cur?.item; if (!s) return;
+    slides = slides.filter(q => q !== s); forget(s.id); advance(); await db.del('slides', s.id); toast('Removed from the slideshow.');
+  };
+  advance();
 }
 
 /* ---------- go ---------- */
